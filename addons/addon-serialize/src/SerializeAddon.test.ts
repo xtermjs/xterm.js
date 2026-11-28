@@ -462,6 +462,14 @@ describe('SerializeAddon', () => {
       assert.equal((output.match(/color: #ff00ff; background-color: #00ff00; font-family: verdana; font-size: 20px;/g) ?? []).length, 1, output);
     });
 
+    it('empty terminal with a font family containing single quotes', async () => {
+      terminal.options.fontFamily = 'Menlo, Monaco, \'Courier New\', monospace';
+      terminal.options.fontSize = 13;
+      const output = serializeAddon.serializeAsHTML();
+      const div = new jsdom.JSDOM(output).window.document.querySelector('pre > div') as HTMLElement;
+      assert.deepEqual([div.style.fontFamily, div.style.fontSize], ['Menlo, Monaco, "Courier New", monospace', '13px'], output);
+    });
+
     it('empty terminal with background included', async () => {
       const output = serializeAddon.serializeAsHTML({
         includeGlobalBackground: true

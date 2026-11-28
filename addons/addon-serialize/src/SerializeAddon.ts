@@ -671,7 +671,9 @@ export class HTMLSerializeHandler extends BaseSerializeHandler {
     globalStyleDefinitions.push('background-color: ' + background + ';');
     globalStyleDefinitions.push('font-family: ' + this._terminal.options.fontFamily + ';');
     globalStyleDefinitions.push('font-size: ' + this._terminal.options.fontSize + 'px;');
-    this._htmlContent += '<div style=\'' + globalStyleDefinitions.join(' ') + '\'>';
+    // Escape single quotes, which font families often contain (eg. 'Courier New'), so they don't
+    // end the attribute
+    this._htmlContent += '<div style=\'' + globalStyleDefinitions.join(' ').replace(/'/g, '&#39;') + '\'>';
   }
 
   protected _afterSerialize(): void {
