@@ -103,4 +103,19 @@ describe('OscLinkProvider', () => {
       end: { x: 5, y: 1 }
     });
   });
+
+  it('provides one-character links at the end of a line', async () => {
+    setText(bufferService.buffer.lines.get(0), 0, 'aaaa');
+    setUrl(bufferService.buffer.lines.get(0), 4, 'b', 1);
+    setUrl(bufferService.buffer.lines.get(1), 0, 'cccc', 2);
+    setUrl(bufferService.buffer.lines.get(1), 4, 'd', 3);
+    setUrl(bufferService.buffer.lines.get(2), 0, 'e', 4);
+
+    const ranges = await Promise.all([1, 2, 3].map(async y => (await getLinks(provider, y)).map(link => link.range)));
+    assert.deepEqual(ranges, [
+      [{ start: { x: 5, y: 1 }, end: { x: 5, y: 1 } }],
+      [{ start: { x: 1, y: 2 }, end: { x: 4, y: 2 } }, { start: { x: 5, y: 2 }, end: { x: 5, y: 2 } }],
+      [{ start: { x: 1, y: 3 }, end: { x: 1, y: 3 } }]
+    ]);
+  });
 });

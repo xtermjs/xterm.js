@@ -33,21 +33,22 @@ export class OscLinkProvider implements ILinkProvider {
     let currentLinkId = -1;
     let currentStart = -1;
     let finishLink = false;
-    for (let x = 0; x < lineLength; x++) {
+    // Visit one cell past the trimmed end as a non-link cell to end a link that reaches it
+    for (let x = 0; x <= lineLength; x++) {
       // Minor optimization, only check for content if there isn't a link in case the link ends with
       // a null cell
-      if (currentStart === -1 && !line.hasContent(x)) {
+      if (currentStart === -1 && (x === lineLength || !line.hasContent(x))) {
         continue;
       }
 
-      line.loadCell(x, cell);
-      if (cell.hasExtendedAttrs() && cell.extended.urlId) {
+      const urlId = x < lineLength && line.loadCell(x, cell).hasExtendedAttrs() ? cell.extended.urlId : 0;
+      if (urlId) {
         if (currentStart === -1) {
           currentStart = x;
-          currentLinkId = cell.extended.urlId;
+          currentLinkId = urlId;
           continue;
         } else {
-          finishLink = cell.extended.urlId !== currentLinkId;
+          finishLink = urlId !== currentLinkId;
         }
       } else {
         if (currentStart !== -1) {
@@ -55,11 +56,10 @@ export class OscLinkProvider implements ILinkProvider {
         }
       }
 
-      if (finishLink || (currentStart !== -1 && x === lineLength - 1)) {
+      if (finishLink) {
         const text = this._oscLinkService.getLinkData(currentLinkId)?.uri;
         if (text) {
-          const endX = x + (!finishLink && x === lineLength - 1 ? 1 : 0);
-          const range = this._getRangeWithLineWrap(y, currentStart, endX, currentLinkId);
+          const range = this._getRangeWithLineWrap(y, currentStart, x, currentLinkId);
           let ignoreLink = false;
           if (!linkHandler?.allowNonHttpProtocols) {
             try {
@@ -87,9 +87,9 @@ export class OscLinkProvider implements ILinkProvider {
         finishLink = false;
 
         // Clear link or start a new link if one starts immediately
-        if (cell.hasExtendedAttrs() && cell.extended.urlId) {
+        if (urlId) {
           currentStart = x;
-          currentLinkId = cell.extended.urlId;
+          currentLinkId = urlId;
         } else {
           currentStart = -1;
           currentLinkId = -1;
