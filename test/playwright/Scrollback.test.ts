@@ -199,3 +199,140 @@ test('dragging back to loaded rows cancels a pending scrollbar seek', async ({ b
     await ctx.page.close();
   }
 });
+
+test('a fast diagonal drag from the center of the demo scrollbar keeps its release target on Windows', async ({ browser }) => {
+  const { page } = await createTestContext(browser);
+  try {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+    await page.goto('/scrollback');
+    const track = page.locator('.xterm-scrollbar.xterm-vertical');
+    const thumb = track.locator('.xterm-slider');
+    const status = page.locator('#buffer');
+    await expect(page.getByRole('checkbox', { name: 'Generate live output' })).toBeEnabled();
+    await page.locator('.xterm-screen').hover();
+    const bounds = (await track.boundingBox())!;
+    const x = bounds.x + bounds.width / 2;
+    await page.mouse.click(x, bounds.y + bounds.height / 2);
+    await expect(status).toContainText('Reading history');
+    const center = (await thumb.boundingBox())!;
+    const targetY = bounds.y + bounds.height * 0.9;
+    await page.mouse.move(x, center.y + center.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x - 160, targetY);
+    await page.mouse.up();
+
+    await expect.poll(async () => (await thumb.boundingBox())!.y).toBeGreaterThan(bounds.y + bounds.height * 0.8);
+    await expect(page.locator('#status')).toBeEmpty();
+    expect((await thumb.boundingBox())!.y).toBeGreaterThan(bounds.y + bounds.height * 0.8);
+  } finally {
+    await page.close();
+  }
+});
+
+for (const release of ['over the page', 'outside the window'] as const) {
+  test(`the demo commits an upward drag after losing pointer capture with release ${release}`, async ({ browser }) => {
+    const { page } = await createTestContext(browser);
+    try {
+      await page.goto('/scrollback');
+      await expect(page.getByRole('checkbox', { name: 'Generate live output' })).toBeEnabled();
+      await page.locator('.xterm-screen').hover();
+      const track = page.locator('.xterm-scrollbar.xterm-vertical');
+      const thumb = track.locator('.xterm-slider');
+      const bounds = (await track.boundingBox())!;
+      const start = (await thumb.boundingBox())!;
+      const x = start.x + start.width / 2;
+      if (release === 'outside the window') {
+        await page.evaluate(() => {
+          // Model a release the window cannot see. The next move has no button held.
+          window.addEventListener('pointerup', event => event.stopImmediatePropagation(), { capture: true, once: true });
+        });
+      }
+      await page.mouse.move(x, start.y + start.height / 2);
+      await page.mouse.down();
+      await thumb.evaluate(element => {
+        element.addEventListener('pointermove', event => {
+          element.releasePointerCapture((event as PointerEvent).pointerId);
+        }, { once: true });
+      });
+      await page.mouse.move(x, bounds.y + bounds.height * 0.65);
+      await page.mouse.move(x + 100, bounds.y + bounds.height * 0.3);
+      await page.mouse.up();
+      if (release === 'outside the window') {
+        await page.mouse.move(x, bounds.y + bounds.height * 0.65);
+      }
+
+      await expect(page.locator('#buffer')).toContainText('Reading history');
+      await expect(page.locator('#status')).toBeEmpty();
+      expect((await thumb.boundingBox())!.y).toBeLessThan(bounds.y + bounds.height * 0.4);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test('a touch drag on the demo scrollbar seeks without panning the page', async ({ browser }) => {
+  test.skip(browser.browserType().name() !== 'chromium', 'Touch input uses Chromium DevTools');
+  const page = await browser.newPage({ hasTouch: true, isMobile: true });
+  try {
+    await page.goto('/scrollback');
+    await expect(page.getByRole('checkbox', { name: 'Generate live output' })).toBeEnabled();
+    await page.locator('.xterm-screen').hover();
+    const track = page.locator('.xterm-scrollbar.xterm-vertical');
+    const bounds = (await track.boundingBox())!;
+    const start = (await track.locator('.xterm-slider').boundingBox())!;
+    const x = start.x + start.width / 2;
+    const session = await page.context().newCDPSession(page);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: start.y + start.height / 2 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 150, y: bounds.y + bounds.height / 2 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    await expect(page.locator('#buffer')).toContainText('Reading history');
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the demo keeps the full scrollbar range when loading and seeking history', async ({ browser }) => {
+  const { page } = await createTestContext(browser);
+  try {
+    await page.goto('/scrollback');
+    const live = page.getByRole('checkbox', { name: 'Generate live output' });
+    const status = page.locator('#buffer');
+    const track = page.locator('.xterm-scrollbar.xterm-vertical');
+    const thumb = track.locator('.xterm-slider');
+    await expect(live).toBeEnabled();
+    await page.locator('.xterm-screen').hover();
+    const initial = (await thumb.boundingBox())!;
+    await page.mouse.wheel(0, -120);
+    await expect(status).toContainText('96/144 loaded');
+    const afterPage = (await thumb.boundingBox())!;
+    expect(afterPage.height).toBe(initial.height);
+    expect(Math.abs(afterPage.y - initial.y)).toBeLessThan(2);
+
+    await track.hover();
+    const trackBox = (await track.boundingBox())!;
+    const x = trackBox.x + trackBox.width / 2;
+    await page.mouse.click(x, trackBox.y + trackBox.height / 2);
+    await expect(status).toContainText('Reading history');
+    await expect(status).toContainText('48/144 loaded');
+    const afterSeek = (await thumb.boundingBox())!;
+    expect(afterSeek.height).toBe(initial.height);
+    expect(afterSeek.y).toBeGreaterThan(trackBox.y + trackBox.height * 0.4);
+    expect(afterSeek.y).toBeLessThan(trackBox.y + trackBox.height * 0.6);
+    const visibleRow = (await status.innerText()).match(/First visible row \d+/)![0];
+
+    await live.check();
+    await expect(status).not.toContainText('Latest output row 24000');
+    await expect(status).toContainText(visibleRow);
+    await live.uncheck();
+
+    await page.mouse.move(x, afterSeek.y + afterSeek.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x, trackBox.y + trackBox.height - 1);
+    await page.mouse.up();
+    await expect(status).toContainText('Live buffer');
+  } finally {
+    await page.close();
+  }
+});
