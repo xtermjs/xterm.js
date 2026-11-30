@@ -37,6 +37,7 @@ export class MockTerminal implements ITerminal {
   public replaceScrollback!: ITerminal['replaceScrollback'];
   public clearScrollback!: ITerminal['clearScrollback'];
   public setScrollbackWindowActive!: ITerminal['setScrollbackWindowActive'];
+  public setScrollbackViewport!: ITerminal['setScrollbackViewport'];
   public onBlur!: IEvent<void>;
   public onFocus!: IEvent<void>;
   public onA11yChar!: IEvent<string>;

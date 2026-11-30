@@ -1218,6 +1218,7 @@ describe('Terminal', () => {
       try {
         await new Promise<void>(resolve => api.write('A\r\nB\r\nC', resolve));
         assert.equal(api.normalScrollbackRowsAdded, 1);
+        api.setScrollbackViewport({ getRange: () => ({ rows: 6, offset: 3 }), requestPage: () => {} });
         const marker = api.registerMarker(-api.buffer.normal.baseY - api.buffer.normal.cursorY);
         assert.equal(await api.editScrollback([row('P')], { columns: 10, direction: 'older', head: marker }), 'inserted');
         api.scrollToTop();
