@@ -3,9 +3,10 @@
  * @license MIT
  */
 
-import { deepStrictEqual, strictEqual, throws } from 'assert';
+import { deepStrictEqual, ok, strictEqual, throws } from 'assert';
 import { Terminal } from './Terminal';
 import { ITerminalOptions } from '@xterm/headless';
+import { ICellData } from '../../common/buffer/Types';
 
 let term: Terminal;
 
@@ -545,6 +546,90 @@ describe('Headless API Tests', function (): void {
   it('dispose', async () => {
     term.dispose();
     strictEqual((term as any)._core._store.isDisposed, true);
+  });
+});
+
+describe('DECRQSS SGR reports', () => {
+  let terminal: Terminal;
+  let replies: string[];
+  const query = '\x1bP$qm\x1b\\';
+
+  beforeEach(() => {
+    terminal = new Terminal({ allowProposedApi: true });
+    replies = [];
+    terminal.onData(data => replies.push(data));
+  });
+
+  afterEach(() => terminal.dispose());
+
+  const cases = [
+    ['default', '0', '0'],
+    ['rendition flags', '1;2;3;5;7;8;9;53', '0;1;2;3;5;7;8;9;53'],
+    ['single underline', '4', '0;4'],
+    ['double underline', '4:2', '0;21'],
+    ['curly underline', '4:3', '0;4:3'],
+    ['dotted underline', '4:4', '0;4:4'],
+    ['dashed underline', '4:5', '0;4:5'],
+    ['normal palette', '31;44', '0;31;44'],
+    ['bright palette', '93;106', '0;93;106'],
+    ['indexed colors', '38;5;123;48;5;234', '0;38:5:123;48:5:234'],
+    ['RGB colors', '38;2;1;2;3;48;2;254;128;0', '0;38:2::1:2:3;48:2::254:128:0'],
+    ['indexed underline color', '4:3;58;5;123', '0;4:3;58:5:123'],
+    ['RGB underline color', '4:2;58:2::1:2:3', '0;21;58:2::1:2:3'],
+    ['inactive underline color', '58;5;123', '0;58:5:123'],
+    ['SGR 0 resets underline color', '4;31;58;5;123;0;4;31', '0;4;31'],
+    ['reset attributes', '1;3;4;31;44;0', '0']
+  ];
+
+  for (const [name, sgr, expected] of cases) {
+    it(`reports ${name}`, async () => {
+      await new Promise<void>(resolve => terminal.write(`\x1b[${sgr}m${query}`, resolve));
+      deepStrictEqual(replies, [`\x1bP1$r${expected}m\x1b\\`]);
+    });
+  }
+
+  it('reports every normal and bright palette color', async () => {
+    for (let index = 0; index < 16; index++) {
+      const fg = index < 8 ? 30 + index : 90 + index - 8;
+      const bg = index < 8 ? 40 + index : 100 + index - 8;
+      replies.length = 0;
+      await new Promise<void>(resolve => terminal.write(`\x1b[0;${fg};${bg}m${query}`, resolve));
+      deepStrictEqual(replies, [`\x1bP1$r0;${fg};${bg}m\x1b\\`]);
+    }
+  });
+
+  it('reports attributes without changing the current rendition', async () => {
+    await new Promise<void>(resolve => terminal.write('\x1b[1;4:3;38;2;1;2;3;58;5;123mA' + query + 'B', resolve));
+    const line = terminal.buffer.active.getLine(0)!;
+    strictEqual(line.translateToString(true), 'AB');
+    strictEqual(line.getCell(0)!.attributesEquals(line.getCell(1)!), true);
+  });
+
+  it('does not report a hyperlink render hint or close the active link', async () => {
+    await new Promise<void>(resolve => terminal.write('\x1b[4:3m\x1b]8;;https://example.com\x1b\\A' + query + 'B', resolve));
+    deepStrictEqual(replies, ['\x1bP1$r0;4:3m\x1b\\']);
+    const line = terminal.buffer.active.getLine(0)!;
+    ok((line.getCell(1)! as unknown as ICellData).extended.urlId);
+    strictEqual(line.getCell(0)!.attributesEquals(line.getCell(1)!), true);
+  });
+
+  it('round-trips the reported rendition and pending underline color', async () => {
+    for (const [, sgr] of cases) {
+      terminal.reset();
+      replies.length = 0;
+      const restored = new Terminal({ allowProposedApi: true });
+      try {
+        await new Promise<void>(resolve => terminal.write(`\x1b[${sgr}m${query}A\x1b[4mB`, resolve));
+        const reported = replies[0].slice('\x1bP1$r'.length, -'\x1b\\'.length);
+        await new Promise<void>(resolve => restored.write(`\x1b[${reported}A\x1b[4mB`, resolve));
+        for (const col of [0, 1]) {
+          const original = terminal.buffer.active.getLine(0)!.getCell(col)!;
+          strictEqual(original.attributesEquals(restored.buffer.active.getLine(0)!.getCell(col)!), true, sgr);
+        }
+      } finally {
+        restored.dispose();
+      }
+    }
   });
 });
 
