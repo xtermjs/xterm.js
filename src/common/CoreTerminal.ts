@@ -163,6 +163,11 @@ export abstract class CoreTerminal extends Disposable implements ICoreTerminal {
     this._writeBuffer.write(data, callback);
   }
 
+  /** Schedule a buffer edit in parser order, including writes paused in async handlers. */
+  protected _enqueueAfterWrites(callback: () => void): void {
+    this._writeBuffer.enqueueCallback(callback);
+  }
+
   /**
    * Write data to terminal synchonously.
    *

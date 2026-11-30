@@ -21,7 +21,7 @@
  *   http://linux.die.net/man/7/urxvt
  */
 
-import { IDecoration, IDecorationOptions, IDisposable, ILinkProvider, IMarker, IRenderDimensions as IRenderDimensionsApi } from '@xterm/xterm';
+import { IDecoration, IDecorationOptions, IDisposable, ILinkProvider, IMarker, IRenderDimensions as IRenderDimensionsApi, IScrollbackEditOptions, IScrollbackReplaceOptions, IScrollbackRow, ScrollbackEditResult } from '@xterm/xterm';
 import { copyHandler, handlePasteEvent, moveTextAreaUnderMouseCursor, paste, rightClickHandler } from './Clipboard';
 import * as Strings from './LocalizableStrings';
 import { OscLinkProvider } from './OscLinkProvider';
@@ -48,7 +48,8 @@ import { CoreTerminal } from '../common/CoreTerminal';
 import * as Browser from '../common/Platform';
 import { ColorRequestType, IColorEvent, ITerminalOptions, KeyboardResultType, SpecialColorIndex } from '../common/Types';
 import { DEFAULT_ATTR_DATA } from '../common/buffer/BufferLine';
-import { IBuffer } from '../common/buffer/Types';
+import { IBuffer, IBufferLine } from '../common/buffer/Types';
+import { createScrollbackLines, ScrollbackPageLimits } from './ScrollbackPage';
 import { C0, C1ESCAPED } from '../common/data/EscapeSequences';
 import { toRgbString } from '../common/input/XParseColor';
 import { DecorationService } from '../common/services/DecorationService';
@@ -74,6 +75,9 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
   public get linkifier(): ILinkifier2 | undefined { return this._linkifier.value; }
   private _overviewRulerRenderer: OverviewRulerRenderer | undefined;
   private _viewport: Viewport | undefined;
+  private _cancelScrollbackEdit: (() => void) | undefined;
+  private readonly _pendingScrollbackClears = new Set<() => void>();
+  private _scrollbackWindowEpoch = 0;
 
   public browser: IBrowser = Browser as any;
 
@@ -186,6 +190,13 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     this._register(this._inputHandler.onRequestRefreshRows((e) => this.refresh(e?.start ?? 0, e?.end ?? (this.rows - 1))));
     this._register(this._inputHandler.onRequestSendFocus(() => this._reportFocus()));
     this._register(this._inputHandler.onRequestReset(() => this.reset()));
+    this._register(this._inputHandler.onScroll(() => {
+      if (this._bufferService.scrollbackWindowActive && this.buffer === this.buffers.normal &&
+          this.buffer.ybase < this.rows) {
+        this._cancelScrollbackEdit?.();
+        this.setScrollbackWindowActive(false);
+      }
+    }));
     this._register(this._inputHandler.onRequestWindowsOptionsReport(type => this._reportWindowsOptions(type)));
     this._register(this._inputHandler.onColor((event) => this._handleColorEvent(event)));
     this._register(EventUtils.forward(this._inputHandler.onCursorMove, this._onCursorMove));
@@ -196,7 +207,16 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     // Setup listeners
     this._register(this._bufferService.onResize(e => this._afterResize(e.cols, e.rows)));
 
+    this._register(this.buffers.onBufferActivate(() => {
+      this._cancelScrollbackEdit?.();
+      this._scrollbackWindowEpoch++;
+    }));
     this._register(toDisposable(() => {
+      this._cancelScrollbackEdit?.();
+      for (const cancel of this._pendingScrollbackClears) {
+        cancel();
+      }
+      this._pendingScrollbackClears.clear();
       this._customKeyEventHandler = undefined;
       this.element?.parentNode?.removeChild(this.element);
     }));
@@ -1072,17 +1092,244 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
       return;
     }
 
+    this._cancelScrollbackEdit?.();
+    this._scrollbackWindowEpoch++;
+    this._discardScrollbackWindow();
     super.resize(x, y);
+  }
+
+  /** Drop the detached prefix before resize can reflow it into the live screen. */
+  private _discardScrollbackWindow(): void {
+    if (this._bufferService.scrollbackWindowActive) {
+      this._replaceScrollbackPrefix([], 0);
+    }
+  }
+
+  private _replaceScrollbackPrefix(page: IBufferLine[], viewport: number): void {
+    const buffer = this.buffers.normal;
+    const discarded = buffer.ybase;
+    const shift = page.length - discarded;
+    this._bufferService.scrollbackWindowActive = page.length > 0;
+    let notifySelection: (() => void) | undefined;
+    if (this.buffer === buffer) {
+      notifySelection = this._selectionService?.rebaseSelectionForScrollback(discarded, buffer.lines.length, shift);
+      this._bufferService.isUserScrolling = page.length > 0;
+    }
+    buffer.editLines(() => {
+      buffer.lines.splice(0, discarded);
+      buffer.lines.prepend(page);
+      buffer.savedY = page.length + Math.max(0, buffer.savedY - discarded);
+      buffer.ybase = page.length;
+      buffer.ydisp = viewport;
+    });
+    notifySelection?.();
   }
 
   private _afterResize(x: number, y: number): void {
     this._charSizeService?.measure();
   }
 
+  public get normalScrollbackRowsAdded(): number {
+    return this._bufferService.normalScrollbackRowsAdded;
+  }
+
+  /** Restrict scrolling to the archived prefix only when it contains the whole visible viewport. */
+  public setScrollbackWindowActive(active: boolean): boolean {
+    const service = this._bufferService;
+    const buffer = this.buffer;
+    if (buffer !== this.buffers.normal || (active && buffer.ydisp + this.rows > buffer.ybase)) {
+      return false;
+    }
+    if (service.scrollbackWindowActive === active) {
+      return true;
+    }
+    this._scrollbackWindowEpoch++;
+    service.scrollbackWindowActive = active;
+    this._syncScrollbackView();
+    return true;
+  }
+
+  /** Apply a page without moving retained text on screen or altering parser state. */
+  public editScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackEditOptions): Promise<ScrollbackEditResult> {
+    const { columns, direction, discard = 0, head, signal } = options;
+    const older = direction === 'older';
+    const buffer = this.buffers.normal;
+    const lines = buffer.lines;
+    const detached = this._bufferService.scrollbackWindowActive;
+    const epoch = this._scrollbackWindowEpoch;
+    const added = rows.length;
+    const change = added - discard;
+    const check = (): ScrollbackEditResult | undefined => {
+      if (buffer !== this.buffer || lines !== buffer.lines || epoch !== this._scrollbackWindowEpoch ||
+          columns !== this.cols) {
+        return 'stale';
+      }
+      if ((direction !== 'older' && direction !== 'newer') || !Number.isSafeInteger(discard) ||
+          discard < 0 || (!detached && (!older || discard !== 0))) {
+        return 'invalid';
+      }
+      if (!detached && (head?.line !== 0 || !buffer.markers.includes(head))) {
+        return 'stale';
+      }
+      return lines.length + change > lines.maxLength ? 'capacity' : undefined;
+    };
+
+    return this._enqueueScrollbackEdit(rows, columns, signal, check, page => {
+      const start = older ? 0 : discard;
+      const end = detached ? buffer.ybase - (older ? discard : 0) : lines.length;
+      if (start > buffer.ydisp || end < buffer.ydisp + this.rows) {
+        return 'stale';
+      }
+      // A detached archive and the live screen can have a gap. Only check
+      // boundaries within the imported and retained archive here.
+      if (lines.get(start)?.isWrapped || (older && discard > 0 && lines.get(end)?.isWrapped)) {
+        return 'invalid';
+      }
+      const shift = older ? added : -discard;
+      const notifySelection = this._selectionService?.rebaseSelectionForScrollback(start, end, shift);
+      buffer.editLines(() => {
+        if (discard > 0) {
+          lines.splice(older ? end : 0, discard);
+        }
+        if (older) {
+          lines.prepend(page);
+        } else {
+          lines.splice(buffer.ybase - discard, 0, ...page);
+        }
+        buffer.ydisp += shift;
+        buffer.ybase += change;
+        buffer.savedY = Math.max(0, buffer.savedY + change);
+      });
+      notifySelection?.();
+      return 'inserted';
+    });
+  }
+
+  public replaceScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackReplaceOptions): Promise<ScrollbackEditResult> {
+    const { columns, viewport, signal } = options;
+    const buffer = this.buffers.normal;
+    const lines = buffer.lines;
+    const epoch = this._scrollbackWindowEpoch;
+    const added = rows.length;
+    const check = (): ScrollbackEditResult | undefined => {
+      if (buffer !== this.buffer || lines !== buffer.lines || epoch !== this._scrollbackWindowEpoch ||
+          columns !== this.cols || (added === 0 && !this._bufferService.scrollbackWindowActive)) {
+        return 'stale';
+      }
+      if (!Number.isSafeInteger(viewport) || viewport < 0 || (added === 0 ? viewport !== 0 : viewport + this.rows > added)) {
+        return 'invalid';
+      }
+      return lines.length - buffer.ybase + added > lines.maxLength ? 'capacity' : undefined;
+    };
+    const replacementLimit = Math.max(ScrollbackPageLimits.ADJACENT_PAGE, 2 * this.rows * this.cols);
+    return this._enqueueScrollbackEdit(rows, columns, signal, check, page => {
+      this._scrollbackWindowEpoch++;
+      this._replaceScrollbackPrefix(page, viewport);
+      return 'inserted';
+    }, replacementLimit);
+  }
+
+  public clearScrollback(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const cancel = (): void => reject(new Error('Terminal disposed before clearing scrollback'));
+      if (this._store.isDisposed) {
+        cancel();
+        return;
+      }
+      this._pendingScrollbackClears.add(cancel);
+      this._enqueueAfterWrites(() => {
+        this._pendingScrollbackClears.delete(cancel);
+        try {
+          this._scrollbackWindowEpoch++;
+          this._replaceScrollbackPrefix([], 0);
+          if (this.buffer === this.buffers.normal) {
+            this._syncScrollbackView();
+          }
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+  }
+
+  /**
+   * Validate and snapshot addon cells before returning control to the caller.
+   * Recheck the anchor at the write-queue boundary because pending input may
+   * have switched buffers or trimmed history. Cancellation releases the page
+   * even when an asynchronous parser handler keeps the queue paused. Reserve
+   * the slot until the queue reaches it so repeated aborts cannot fill it.
+   */
+  private _enqueueScrollbackEdit(
+    rows: ReadonlyArray<IScrollbackRow>, columns: number, signal: AbortSignal | undefined,
+    check: () => ScrollbackEditResult | undefined,
+    apply: (page: IBufferLine[]) => ScrollbackEditResult, replacementLimit?: number
+  ): Promise<ScrollbackEditResult> {
+    if (this._store.isDisposed || this._cancelScrollbackEdit || signal?.aborted) {
+      return Promise.resolve('stale');
+    }
+    const failure = check();
+    if (failure) {
+      return Promise.resolve(failure);
+    }
+    let page = replacementLimit !== undefined && rows.length === 0 ? [] : createScrollbackLines(rows, columns, replacementLimit);
+    if (!page) {
+      return Promise.resolve('invalid');
+    }
+    return new Promise((resolve, reject) => {
+      const cancel = (): void => {
+        if (!page) {
+          return;
+        }
+        page = undefined;
+        signal?.removeEventListener('abort', cancel);
+        resolve('stale');
+      };
+      this._cancelScrollbackEdit = cancel;
+      signal?.addEventListener('abort', cancel, { once: true });
+      this._enqueueAfterWrites(() => {
+        if (!page) {
+          this._cancelScrollbackEdit = undefined;
+          return;
+        }
+        signal?.removeEventListener('abort', cancel);
+        // Marker listeners can call back into the terminal. Once the edit
+        // starts, keep the slot reserved and ignore cancellation until it ends.
+        const ready = page;
+        page = undefined;
+        let result: ScrollbackEditResult;
+        try {
+          result = check() ?? apply(ready);
+        } catch (error) {
+          reject(error);
+          return;
+        } finally {
+          this._cancelScrollbackEdit = undefined;
+        }
+        resolve(result);
+        if (result === 'inserted') {
+          this._syncScrollbackView();
+        }
+      });
+    });
+  }
+
+  /** Rebase the scrollbar before scroll listeners or the next wheel event can use it. */
+  private _syncScrollbackView(): void {
+    this._viewport?.syncScrollPosition();
+    this._onScroll.fire({ position: this.buffer.ydisp });
+    this.refresh(0, this.rows - 1);
+  }
+
   /**
    * Clear the entire buffer, making the prompt line the new first line.
    */
   public clear(): void {
+    this._cancelScrollbackEdit?.();
+    this._scrollbackWindowEpoch++;
+    if (this.buffer === this.buffers.normal) {
+      this._bufferService.scrollbackWindowActive = false;
+    }
     this.buffer.clearAllMarkers();
     this.buffer.lines.set(0, this.buffer.lines.get(this.buffer.ybase + this.buffer.y)!);
     this.buffer.lines.length = 1;

@@ -115,7 +115,8 @@ interface ITerminalProxyCustomMethods {
 
 type TerminalProxyAsyncPropOverrides = 'cols' | 'rows' | 'modes';
 type TerminalProxyAsyncMethodOverrides = 'hasSelection' | 'getSelection' | 'getSelectionPosition' | 'registerMarker' | 'registerDecoration';
-type TerminalProxyCustomOverrides = 'buffer' | 'dimensions' | (
+// Use the browser terminal directly for scrollback, where markers and abort signals live.
+type TerminalProxyCustomOverrides = 'buffer' | 'dimensions' | 'normalScrollbackRowsAdded' | 'editScrollback' | 'replaceScrollback' | 'clearScrollback' | 'setScrollbackWindowActive' | (
   // The below are not implemented yet
   'element' |
   'screenElement' |

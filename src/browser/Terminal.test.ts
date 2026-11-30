@@ -4,7 +4,9 @@
  */
 
 import { MockCompositionHelper, MockRenderer, MockViewport, TestTerminal } from './TestUtils.test';
-import type { IBrowser } from './Types';
+import type { IBrowser, ITerminal } from './Types';
+import { Terminal } from './public/Terminal';
+import type { IScrollbackRow } from '@xterm/xterm';
 import { assert } from 'chai';
 import { DEFAULT_ATTR_DATA } from '../common/buffer/BufferLine';
 import { CellData } from '../common/buffer/CellData';
@@ -1192,6 +1194,365 @@ describe('Terminal', () => {
       await term.writeP('');
       assert.equal(term.buffer.lines.get(0)!.translateToString(true), 'secondthird');
       assert.deepEqual(callbacks, ['osc', 'second', 'third']);
+    });
+  });
+
+  describe('scrollback pages', () => {
+    const row = (text: string): IScrollbackRow => ({ cells: [{ text, width: 1 }] });
+    let terminal: TestTerminal;
+
+    beforeEach(() => { terminal = new TestTerminal({ cols: 10, rows: 2, scrollback: 6 }); });
+    afterEach(() => terminal.dispose());
+
+    function head(): IMarker {
+      return terminal.registerMarker(-terminal.buffer.ybase - terminal.buffer.y);
+    }
+
+    function contents(): string[] {
+      const lines = terminal.buffer.lines;
+      return Array.from({ length: lines.length }, (_, index) => lines.get(index)!.translateToString(true));
+    }
+
+    it('supports the public scrollback operations with default API options', async () => {
+      const api = new Terminal({ cols: 10, rows: 2, scrollback: 6 });
+      try {
+        await new Promise<void>(resolve => api.write('A\r\nB\r\nC', resolve));
+        assert.equal(api.normalScrollbackRowsAdded, 1);
+        const marker = api.registerMarker(-api.buffer.normal.baseY - api.buffer.normal.cursorY);
+        assert.equal(await api.editScrollback([row('P')], { columns: 10, direction: 'older', head: marker }), 'inserted');
+        api.scrollToTop();
+        assert.isTrue(api.setScrollbackWindowActive(true));
+        assert.equal(await api.replaceScrollback([row('Q'), row('R')], { columns: 10, viewport: 0 }), 'inserted');
+        await api.clearScrollback();
+        assert.equal(api.buffer.normal.baseY, 0);
+        assert.equal(api.buffer.normal.getLine(0)?.translateToString(true), 'B');
+      } finally {
+        api.dispose();
+      }
+    });
+
+    it('counts normal output scrolling during writes and preserves the count across reset', async () => {
+      const api = new Terminal({ cols: 4, rows: 3, scrollback: 3 });
+      const writeCount = (data: string): Promise<number> => new Promise(resolve => {
+        api.write(data, () => resolve(api.normalScrollbackRowsAdded));
+      });
+      try {
+        assert.equal(api.normalScrollbackRowsAdded, 0);
+        assert.equal(await writeCount('a\r\nb\r\ncdefg'), 1); // Soft wrap at the bottom.
+        assert.equal(await writeCount('\r\nd\r\ne\r\nf'), 4); // Includes a trimmed row.
+        api.scrollToTop();
+        assert.isTrue(api.setScrollbackWindowActive(true));
+        assert.equal(await writeCount('\r\ng\r\nh'), 6);
+        assert.equal(api.buffer.normal.baseY, 3);
+        assert.equal(await writeCount('\x1b[?1049h\r\n\r\n\r\n\x1b[?1049l'), 6);
+        assert.equal(await writeCount('\x1b[2;3r\x1b[3;1H\n'), 6); // Scroll within margins.
+        assert.equal(await writeCount('\x1b[r\x1b[L\x1b[M'), 6); // Insert and delete lines.
+        api.resize(2, 3);
+        api.reset();
+        assert.equal(api.normalScrollbackRowsAdded, 6);
+        assert.equal(await writeCount('\n\n\n'), 7);
+      } finally {
+        api.dispose();
+      }
+    });
+
+    it('prepends through ITerminal and preserves markers, viewport and saved cursor', async () => {
+      const core: ITerminal = terminal;
+      await terminal.writeP('A\r\nB\x1b7\r\nC');
+      core.scrollToTop();
+      const marker = head();
+      assert.equal(await core.editScrollback([{ cells: [{ text: '文', width: 2 }] }], { columns: 10, direction: 'older', head: marker }), 'inserted');
+      assert.deepEqual(contents(), ['文', 'A', 'B', 'C']);
+      assert.equal(terminal.buffer.lines.get(0)!.getWidth(1), 0);
+      assert.deepEqual([marker.line, core.buffer.ydisp, core.buffer.ybase], [1, 1, 2]);
+      await terminal.writeP('\x1b8!');
+      assert.deepEqual(contents(), ['文', 'A', 'B!', 'C']);
+    });
+
+    it('leaves rows unchanged on stale anchors, invalid pages and insufficient capacity', async () => {
+      await terminal.writeP('A\r\nB\r\nC');
+      const anchor = { columns: 10, direction: 'older', head: head() } as const;
+      assert.equal(await terminal.editScrollback([row('X')], { ...anchor, columns: 9 }), 'stale');
+      assert.equal(await terminal.editScrollback([], anchor), 'invalid');
+      assert.equal(await terminal.editScrollback([row('A'), row('\x1b')], anchor), 'invalid');
+      assert.equal(await terminal.editScrollback(Array(6).fill(row('X')), anchor), 'capacity');
+      assert.deepEqual(contents(), ['A', 'B', 'C']);
+      assert.equal(anchor.head.line, 0);
+    });
+
+    it('replaces history repeatedly, preserving live input, markers and the saved cursor', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD\x1b7');
+      const archived = head();
+      const live = terminal.registerMarker(0);
+      const options = { columns: 10, viewport: 1 };
+      assert.equal(await terminal.replaceScrollback([row('X'), row('Y')], options), 'invalid');
+      assert.equal(await terminal.replaceScrollback(Array(7).fill(row('X')), options), 'capacity');
+      assert.deepEqual(contents(), ['A', 'B', 'C', 'D']);
+
+      const core: ITerminal = terminal;
+      assert.equal(await core.replaceScrollback([row('P'), row('Q'), row('R')], options), 'inserted');
+      assert.deepEqual(contents(), ['P', 'Q', 'R', 'C', 'D']);
+      assert.isTrue(archived.isDisposed);
+      assert.deepEqual([terminal.buffer.ydisp, terminal.buffer.ybase, live.line], [1, 3, 4]);
+
+      const input: string[] = [];
+      terminal.onData(data => input.push(data));
+      terminal.input('k');
+      const pending = terminal.writeP('\x1b[1;1H!\x1b8?');
+      const next = terminal.replaceScrollback([row('X'), row('Y')], { ...options, viewport: 0 });
+      await pending;
+      assert.equal(await next, 'inserted');
+      assert.deepEqual(input, ['k']);
+      assert.deepEqual(contents(), ['X', 'Y', '!', 'D?']);
+      assert.deepEqual([terminal.buffer.ydisp, terminal.buffer.ybase, live.line], [0, 2, 3]);
+
+      assert.equal(await core.replaceScrollback([], { ...options, viewport: 0 }), 'inserted');
+      assert.deepEqual(contents(), ['!', 'D?']);
+      assert.deepEqual([terminal.buffer.ydisp, terminal.buffer.ybase, live.line], [0, 0, 1]);
+      await terminal.writeP('\r\nE');
+      assert.deepEqual(contents(), ['!', 'D?', 'E']);
+      assert.equal(terminal.buffer.ydisp, 1);
+    });
+
+    it('cancels a queued replacement across a resize even if the original size returns', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD');
+      let release!: (handled: boolean) => void;
+      let started!: () => void;
+      const ready = new Promise<void>(resolve => { started = resolve; });
+      terminal.registerOscHandler(1337, () => new Promise<boolean>(resolve => { release = resolve; started(); }));
+      terminal.write('\x1b]1337;pause\x07');
+      await ready;
+      const options = { columns: 10, viewport: 0 };
+      const replacement = terminal.replaceScrollback([row('P'), row('Q')], options);
+      terminal.resize(10, 3);
+      terminal.resize(10, 2);
+      assert.equal(await replacement, 'stale');
+      assert.equal(await terminal.replaceScrollback([row('X'), row('Y')], options), 'stale');
+      const pending = terminal.writeP('!');
+      release(true);
+      await pending;
+      assert.deepEqual(contents(), ['A', 'B', 'C', 'D!']);
+      assert.equal(await terminal.replaceScrollback([row('X'), row('Y')], options), 'inserted');
+      assert.deepEqual(contents(), ['X', 'Y', 'C', 'D!']);
+    });
+
+    it('allows a complete large viewport only for replacement and bounds its lookbehind', async () => {
+      terminal.optionsService.options.scrollback = 600;
+      terminal.resize(512, 256);
+      const line = { cells: Array.from({ length: terminal.cols }, () => ({ text: 'x', width: 1 as const })) };
+      const page = Array<IScrollbackRow>(260).fill(line);
+      const options = { columns: terminal.cols, viewport: 4 };
+      assert.equal(await terminal.editScrollback(page, { columns: terminal.cols, direction: 'older', head: head() }), 'invalid');
+      assert.equal(await terminal.replaceScrollback(Array<IScrollbackRow>(513).fill(line), options), 'invalid');
+      assert.equal(await terminal.replaceScrollback(page, options), 'inserted');
+      assert.deepEqual([terminal.buffer.ydisp, terminal.buffer.ybase], [4, 260]);
+      assert.equal(terminal.buffer.lines.get(259)?.translateToString(true), 'x'.repeat(512));
+    });
+
+    it('clears history between writes without affecting a partial parser sequence or live markers', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD\x1b7');
+      const archived = head();
+      const live = terminal.registerMarker(0);
+      terminal.write('!\x1b[31');
+      const cleared = terminal.clearScrollback();
+      const after = terminal.writeP('m?\r\nE');
+
+      await cleared;
+      await after;
+      assert.deepEqual(contents(), ['C', 'D!?', 'E']);
+      assert.equal(terminal.buffer.lines.get(1)?.loadCell(2, new CellData()).getFgColor(), 1);
+      assert.isTrue(archived.isDisposed);
+      assert.equal(live.line, 1);
+      assert.equal(terminal.buffer.savedY, 1);
+      assert.equal(terminal.buffer.ydisp, 1);
+    });
+
+    it('clears detached normal history while leaving the alternate screen visible', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD');
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      await terminal.writeP('\x1b[?1049h\x1b[1;1HX\r\nY');
+      assert.deepEqual(contents(), ['X', 'Y']);
+      await terminal.clearScrollback();
+      assert.deepEqual(contents(), ['X', 'Y']);
+      assert.equal(terminal.buffers.normal.ybase, 0);
+      await terminal.writeP('\x1b[?1049l');
+      assert.deepEqual(contents(), ['C', 'D']);
+      await terminal.writeP('!');
+      assert.deepEqual(contents(), ['C', 'D!']);
+    });
+
+    it('rejects a queued clear when the terminal is disposed', async () => {
+      const clearing = terminal.clearScrollback();
+      terminal.dispose();
+      await clearing.then(
+        () => assert.fail('Disposed terminal fulfilled a queued scrollback clear'),
+        (error: unknown) => assert.instanceOf(error, Error)
+      );
+    });
+
+    it('pages both ways around visible rows while input and output use the live screen', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+      assert.isFalse(terminal.setScrollbackWindowActive(true));
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      const marker = head();
+      const removed = terminal.registerMarker(-2);
+      const options = { columns: 10, direction: 'older', discard: 1 } as const;
+      assert.equal(await terminal.editScrollback([row('0')], options), 'inserted');
+      assert.deepEqual(contents(), ['0', 'A', 'B', 'C', 'E', 'F']);
+      assert.isTrue(removed.isDisposed);
+      assert.equal(marker.line, 1);
+      assert.equal(terminal.buffer.ydisp, 1);
+
+      const input: string[] = [];
+      terminal.onData(data => input.push(data));
+      terminal.input('q');
+      await terminal.writeP('\r\nG\r\nH');
+      assert.deepEqual(input, ['q']);
+      assert.deepEqual(contents(), ['0', 'A', 'B', 'C', 'G', 'H']);
+      assert.equal(terminal.buffer.ydisp, 2);
+
+      assert.equal(await terminal.editScrollback([row('D')], { ...options, direction: 'newer' }), 'inserted');
+      assert.deepEqual(contents(), ['A', 'B', 'C', 'D', 'G', 'H']);
+      assert.equal(terminal.buffer.ydisp, 1);
+      assert.equal(marker.line, 0);
+      assert.isTrue(terminal.setScrollbackWindowActive(false));
+      terminal.scrollToBottom();
+      await terminal.writeP('\r\nI');
+      assert.equal(terminal.buffer.ydisp, terminal.buffer.ybase);
+      assert.deepEqual(contents(), ['A', 'B', 'C', 'D', 'G', 'H', 'I']);
+    });
+
+    it('publishes the complete edit before discarded marker callbacks can clear the terminal', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+
+      const retained = head();
+      const removed = terminal.registerMarker(-2);
+      let state: { lines: string[], base: number, viewport: number, retained: number } | undefined;
+      removed.onDispose(() => {
+        state = { lines: contents(), base: terminal.buffer.ybase, viewport: terminal.buffer.ydisp, retained: retained.line };
+        terminal.clear();
+      });
+      const options = { columns: 10, direction: 'older', discard: 1 } as const;
+      assert.equal(await terminal.editScrollback([row('0'), row('1')], options), 'inserted');
+      assert.deepEqual(state, { lines: ['0', '1', 'A', 'B', 'C', 'E', 'F'], base: 5, viewport: 2, retained: 2 });
+      assert.deepEqual(contents(), ['F', '']);
+      assert.equal(terminal.buffer.ybase, 0);
+    });
+
+    it('accepts newer archive pages with a wrapped live row beyond the archive', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+      terminal.scrollToLine(1);
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      await terminal.writeP('\r\n0123456789abcdefghijK');
+      assert.isTrue(terminal.buffer.lines.get(terminal.buffer.ybase)!.isWrapped);
+
+      const options = { columns: 10, direction: 'newer', discard: 1 } as const;
+      assert.equal(await terminal.editScrollback([row('E')], options), 'inserted');
+      assert.deepEqual(contents(), ['B', 'C', 'D', 'E', 'abcdefghij', 'K']);
+      assert.equal(terminal.buffer.ydisp, 0);
+    });
+
+    it('follows live markers while output scrolls under a detached archive', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      const archive = head();
+      const removed = terminal.registerMarker(-1);
+      const live = terminal.registerMarker(0);
+      await terminal.writeP('\r\nG');
+      assert.isTrue(removed.isDisposed);
+      assert.equal(live.line, 4);
+      assert.equal(archive.line, 0);
+      assert.deepEqual(contents(), ['A', 'B', 'C', 'D', 'F', 'G']);
+    });
+
+    it('keeps a normal history window detached when clearing the alternate screen', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD');
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      await terminal.writeP('\x1b[?1049hX');
+      terminal.clear();
+      await terminal.writeP('\x1b[?1049l\x1b[2;1H\r\nE');
+      assert.deepEqual(contents(), ['A', 'B', 'D', 'E']);
+      assert.equal(terminal.buffer.ydisp, 0);
+    });
+
+    it('keeps alternate-screen writes separate and drops the archive before normal-buffer reflow', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD');
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      const marker = head();
+      await terminal.writeP('\x1b[?1049hX\r\nY\r\nZ');
+      const options = { columns: 10, direction: 'older', discard: 0 } as const;
+      assert.equal(await terminal.editScrollback([row('0')], options), 'stale');
+      assert.deepEqual(contents(), ['Y', 'Z']);
+      await terminal.writeP('\x1b[?1049l');
+      assert.deepEqual(contents(), ['A', 'B', 'C', 'D']);
+      terminal.resize(11, 2);
+      assert.isTrue(marker.isDisposed);
+      assert.deepEqual(contents(), ['C', 'D']);
+      assert.deepEqual([terminal.buffer.ydisp, terminal.buffer.ybase], [0, 0]);
+      await terminal.writeP('\r\nE');
+      assert.deepEqual(contents(), ['C', 'D', 'E']);
+    });
+
+    it('keeps the current viewport and wrap boundaries intact on a rejected shift', async () => {
+      await terminal.writeP('0123456789B\r\nC\r\nD\r\nE\r\nF');
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      const options = { columns: 10, direction: 'newer', discard: 1 } as const;
+      assert.equal(await terminal.editScrollback([row('X')], options), 'stale');
+      terminal.scrollToLine(1);
+      assert.isTrue(terminal.buffer.lines.get(1)!.isWrapped);
+      assert.equal(await terminal.editScrollback([row('X')], options), 'invalid');
+      assert.deepEqual(contents(), ['0123456789', 'B', 'C', 'D', 'E', 'F']);
+      assert.equal(terminal.buffer.ydisp, 1);
+    });
+
+    it('releases an aborted page while reserving its queue slot until the parser resumes', async () => {
+      await terminal.writeP('A\r\nB\r\nC');
+      let release!: (handled: boolean) => void;
+      let started!: () => void;
+      const ready = new Promise<void>(resolve => { started = resolve; });
+      terminal.registerOscHandler(1337, () => new Promise<boolean>(resolve => { release = resolve; started(); }));
+      terminal.write('\x1b]1337;pause\x07');
+      await ready;
+      const controller = new AbortController();
+      const anchor = { columns: 10, direction: 'older', head: head() } as const;
+      const first = terminal.editScrollback([row('X')], { ...anchor, signal: controller.signal });
+      assert.equal(await terminal.editScrollback([row('Y')], anchor), 'stale');
+      controller.abort();
+      assert.equal(await first, 'stale');
+      assert.equal(await terminal.editScrollback([row('Y')], anchor), 'stale');
+      const continuation = terminal.writeP('');
+      release(true);
+      await continuation;
+      assert.equal(await terminal.editScrollback([row('Z')], anchor), 'inserted');
+      assert.deepEqual(contents(), ['Z', 'A', 'B', 'C']);
+    });
+
+    it('cancels a page at resize and preserves writes behind a paused parser', async () => {
+      terminal.resize(10, 3);
+      await terminal.writeP('first\r\nsecond\r\nthird\r\nfourth');
+      const { ybase, y } = terminal.buffer;
+      const head = terminal.registerMarker(-ybase - y);
+      let releaseHandler!: (value: boolean) => void;
+      terminal.registerOscHandler(1337, () => new Promise<boolean>(resolve => { releaseHandler = resolve; }));
+      terminal.write('\x1b]1337;pause\x07');
+      const page = terminal.editScrollback([{ cells: [{ text: 'P', width: 1 }] }], { columns: 10, direction: 'older', head });
+      const tail = terminal.writeP('!');
+      terminal.resize(9, 3);
+
+      assert.equal(await page, 'stale');
+      assert.equal(head.line, 0);
+      releaseHandler(true);
+      await tail;
+      assert.equal(terminal.buffer.lines.get(0)?.translateToString(true), 'first');
+      assert.equal(terminal.buffer.lines.get(3)?.translateToString(true), 'fourth!');
     });
   });
 

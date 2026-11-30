@@ -169,6 +169,15 @@ export class Viewport extends Disposable {
     });
   }
 
+  /**
+   * Page edits move buffer coordinates outside the normal scroll path. Drop
+   * the previous target before another wheel event can use the old position.
+   */
+  public syncScrollPosition(): void {
+    this._latestYDisp = undefined;
+    this._sync();
+  }
+
   private _sync(ydisp: number = this._bufferService.buffer.ydisp): void {
     if (!this._renderService || this._isSyncing) {
       return;
@@ -186,7 +195,7 @@ export class Viewport extends Disposable {
     this._suppressOnScrollHandler = true;
     this._scrollableElement.setScrollDimensions({
       height: this._renderService.dimensions.css.canvas.height,
-      scrollHeight: this._renderService.dimensions.css.cell.height * this._bufferService.buffer.lines.length
+      scrollHeight: this._renderService.dimensions.css.cell.height * this._bufferService.scrollableRows
     });
     this._suppressOnScrollHandler = false;
 

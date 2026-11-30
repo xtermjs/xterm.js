@@ -12,7 +12,7 @@ import { AddonManager } from '../../common/public/AddonManager';
 import { BufferNamespaceApi } from '../../common/public/BufferNamespaceApi';
 import { ParserApi } from '../../common/public/ParserApi';
 import { UnicodeApi } from '../../common/public/UnicodeApi';
-import { IBufferNamespace as IBufferNamespaceApi, IDecoration, IDecorationOptions, IDisposable, ILinkProvider, ILocalizableStrings, IMarker, IModes, IParser, IRenderDimensions, ITerminalAddon, Terminal as ITerminalApi, ITerminalInitOnlyOptions, IUnicodeHandling } from '@xterm/xterm';
+import { IBufferNamespace as IBufferNamespaceApi, IDecoration, IDecorationOptions, IDisposable, ILinkProvider, ILocalizableStrings, IMarker, IModes, IParser, IRenderDimensions, ITerminalAddon, Terminal as ITerminalApi, ITerminalInitOnlyOptions, IUnicodeHandling, IScrollbackEditOptions, IScrollbackReplaceOptions, IScrollbackRow, ScrollbackEditResult } from '@xterm/xterm';
 import type { IEvent } from '../../common/Event';
 
 /**
@@ -223,6 +223,21 @@ export class Terminal extends Disposable implements ITerminalApi {
   }
   public write(data: string | Uint8Array, callback?: () => void): void {
     this._core.write(data, callback);
+  }
+  public get normalScrollbackRowsAdded(): number {
+    return this._core.normalScrollbackRowsAdded;
+  }
+  public editScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackEditOptions): Promise<ScrollbackEditResult> {
+    return this._core.editScrollback(rows, options);
+  }
+  public replaceScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackReplaceOptions): Promise<ScrollbackEditResult> {
+    return this._core.replaceScrollback(rows, options);
+  }
+  public clearScrollback(): Promise<void> {
+    return this._core.clearScrollback();
+  }
+  public setScrollbackWindowActive(active: boolean): boolean {
+    return this._core.setScrollbackWindowActive(active);
   }
   public writeln(data: string | Uint8Array, callback?: () => void): void {
     this._core.write(data);

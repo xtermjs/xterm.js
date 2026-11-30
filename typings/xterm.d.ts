@@ -582,6 +582,59 @@ declare module '@xterm/xterm' {
     readonly line: number;
   }
 
+  /** An indexed terminal color (0–255) or a packed 24-bit RGB value. */
+  export type ScrollbackColor = { readonly kind: 'palette' | 'rgb', readonly value: number };
+
+  /** A printable cell. Core supplies a wide character's trailing cell. */
+  export interface IScrollbackCell {
+    /** One terminal cell's printable text, or an empty string for a blank. */
+    readonly text: string;
+    readonly width: 1 | 2;
+    readonly foreground?: ScrollbackColor;
+    readonly background?: ScrollbackColor;
+    readonly bold?: boolean;
+    readonly italic?: boolean;
+    readonly underline?: boolean;
+  }
+
+  /** One physical row at the supplied width. Missing cells are blank. */
+  export interface IScrollbackRow {
+    readonly cells: ReadonlyArray<IScrollbackCell>;
+    /** Whether the row continues the preceding row. */
+    readonly isWrapped?: boolean;
+  }
+
+  /** Options for an atomic edit of normal scrollback. */
+  export interface IScrollbackEditOptions {
+    readonly columns: number;
+    /** Insert at the older or newer edge of the resident history. */
+    readonly direction: 'older' | 'newer';
+    /** Rows to drop from the opposite edge when detached. Defaults to zero. */
+    readonly discard?: number;
+    /**
+     * Marker at the first resident row. Required for connected history.
+     */
+    readonly head?: IMarker;
+    readonly signal?: AbortSignal;
+  }
+
+  /** Options for replacing the resident history. */
+  export interface IScrollbackReplaceOptions {
+    readonly columns: number;
+    /** Top visible row within the replacement page, or zero to rejoin live. */
+    readonly viewport: number;
+    readonly signal?: AbortSignal;
+  }
+
+  /**
+   * `inserted` commits the whole page. Other outcomes leave its rows unapplied.
+   * `stale` means that the anchor, window or viewport changed, another edit is
+   * pending, or the request was canceled. `capacity` means the page would evict
+   * resident rows. `invalid` means the page, discard count or wrap boundary
+   * or replacement viewport is invalid.
+   */
+  export type ScrollbackEditResult = 'inserted' | 'stale' | 'capacity' | 'invalid';
+
   /**
    * Represents a disposable that tracks is disposed state.
    */
@@ -1379,6 +1432,53 @@ declare module '@xterm/xterm' {
      * {@link buffer} to reflect the change in the write.
      */
     write(data: string | Uint8Array, callback?: () => void): void;
+
+    /**
+     * Rows admitted to normal scrollback since creation.
+     * Counts soft wraps, rows that replace older history at capacity, and
+     * rows that would have been admitted while the window was detached.
+     * Read it in the write callback to measure the change for that write.
+     */
+    readonly normalScrollbackRowsAdded: number;
+
+    /**
+     * Import oldest-first rows at the current width. Prepend to
+     * connected history with a marker at row zero and no discarded rows. In a
+     * detached window, edit either edge and optionally discard from the other.
+     * The page and retained archive must start on logical line boundaries.
+     * Each edit is limited to 65,536 grid cells and 65,536 UTF-16 code units.
+     * Core applies the edit after queued writes and preserves the live parser,
+     * markers, selection, saved cursor and viewport for retained rows.
+     */
+    editScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackEditOptions): Promise<ScrollbackEditResult>;
+
+    /**
+     * Replace the normal history prefix after queued writes
+     * without replacing the live screen. A nonempty page detaches the viewport,
+     * starts at a logical line boundary and must fill it at the requested row.
+     * The grid cell and UTF-16 code unit limits are each the larger of 65,536
+     * and twice the viewport's cell count. The page must fit in scrollback.
+     * An empty page discards detached history and returns to the live screen.
+     * If the viewport is already connected, an empty page returns `stale`.
+     */
+    replaceScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackReplaceOptions): Promise<ScrollbackEditResult>;
+
+    /**
+     * Clear normal scrollback at the current point in the write
+     * queue, including while the alternate screen is active. Preserve both
+     * live screens and parser state. A normal viewport on deleted history
+     * returns to the live screen. The promise rejects if the terminal is
+     * disposed before the clear runs.
+     */
+    clearScrollback(): Promise<void>;
+
+    /**
+     * Restrict the normal viewport to archived rows while live
+     * output continues. The viewport must fit entirely in history to detach.
+     * Returns false if the active buffer or viewport cannot support the change.
+     * Fill any gap to the live screen before rejoining.
+     */
+    setScrollbackWindowActive(active: boolean): boolean;
 
     /**
      * Writes data to the terminal, followed by a break line character (\n).
