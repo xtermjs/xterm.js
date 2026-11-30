@@ -21,7 +21,7 @@ function encodeColor(color: ScrollbackColor | undefined): number | undefined {
   if (color === undefined) {
     return 0;
   }
-  if (!Number.isInteger(color.value) || color.value < 0) {
+  if (!color || !Number.isInteger(color.value) || color.value < 0) {
     return undefined;
   }
   switch (color.kind) {
@@ -40,7 +40,7 @@ function encodeColor(color: ScrollbackColor | undefined): number | undefined {
 export function createScrollbackLines(
   rows: ReadonlyArray<IScrollbackRow>, columns: number, limit: number = ScrollbackPageLimits.ADJACENT_PAGE
 ): BufferLine[] | undefined {
-  if (!rows.length || rows[0].isWrapped || rows.length * columns > limit) {
+  if (!rows.length || rows.length * columns > limit) {
     return undefined;
   }
 
@@ -49,14 +49,22 @@ export function createScrollbackLines(
   const cell = new CellData();
   const charData: CharData = [0, '', 1, 0];
   for (const row of rows) {
-    if (row.cells.length > columns) {
+    if (!row || !Array.isArray(row.cells) || row.cells.length > columns ||
+        (row.isWrapped !== undefined && typeof row.isWrapped !== 'boolean') ||
+        (!lines.length && row.isWrapped)) {
       return undefined;
     }
     const line = new BufferLine(columns, undefined, row.isWrapped);
     let column = 0;
-    for (const { text, width, foreground, background, bold, italic, underline } of row.cells) {
+    for (const entry of row.cells) {
+      if (!entry || typeof entry !== 'object') {
+        return undefined;
+      }
+      const { text, width, foreground, background, bold, italic, underline } = entry;
       if ((width !== 1 && width !== 2) || column + width > columns || typeof text !== 'string' ||
-          text.length > limit - textLength || CONTROL_CHARACTER.test(text) || (width === 2 && !text)) {
+          text.length > limit - textLength || CONTROL_CHARACTER.test(text) || (width === 2 && !text) ||
+          (bold !== undefined && typeof bold !== 'boolean') || (italic !== undefined && typeof italic !== 'boolean') ||
+          (underline !== undefined && typeof underline !== 'boolean')) {
         return undefined;
       }
       textLength += text.length;

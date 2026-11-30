@@ -101,13 +101,13 @@ export class Viewport extends Disposable {
       ].join('\n');
     }));
 
-    this._register(toDisposable(() => this._cancelScrollbarSeek()));
+    this._register(toDisposable(() => this.cancelScrollbarSeek()));
     this._register(this._bufferService.onResize(() => {
-      this._cancelScrollbarSeek();
+      this.cancelScrollbarSeek();
       this.queueSync();
     }));
     this._register(this._bufferService.buffers.onBufferActivate(() => {
-      this._cancelScrollbarSeek();
+      this.cancelScrollbarSeek();
       // Reset _latestYDisp when switching buffers to prevent stale scroll position
       // from alt buffer contaminating normal buffer scroll position
       this._latestYDisp = undefined;
@@ -181,7 +181,7 @@ export class Viewport extends Disposable {
   /** Refresh the logical scrollbar range once the provider's row range changes. */
   public setScrollbackViewport(viewport?: IScrollbackViewport): void {
     if (viewport !== this._scrollbackViewport) {
-      this._cancelScrollbarSeek();
+      this.cancelScrollbarSeek();
     }
     this._scrollbackViewport = viewport;
     this.syncScrollPosition();
@@ -192,12 +192,21 @@ export class Viewport extends Disposable {
     if (this._bufferService.buffer !== this._bufferService.buffers.normal) {
       return undefined;
     }
-    const range = this._scrollbackViewport?.getRange();
-    if (!range || !Number.isSafeInteger(range.rows) || !Number.isSafeInteger(range.offset) ||
-        range.offset < 0 || range.rows < range.offset + this._bufferService.scrollableRows) {
+    try {
+      const range = this._scrollbackViewport?.getRange();
+      if (!range) {
+        return undefined;
+      }
+      const { rows, offset } = range;
+      if (Number.isSafeInteger(rows) && Number.isSafeInteger(offset) &&
+          offset >= 0 && rows - offset >= this._bufferService.scrollableRows) {
+        return { rows, offset };
+      }
+    } catch {
+      // An unavailable provider range leaves the resident scrollbar usable.
       return undefined;
     }
-    return range;
+    return undefined;
   }
 
   /**
@@ -220,28 +229,29 @@ export class Viewport extends Disposable {
       return;
     }
     this._isSyncing = true;
-    const range = this._scrollbackRange();
-    const offset = range?.offset ?? 0;
+    try {
+      const range = this._scrollbackRange();
+      const offset = range?.offset ?? 0;
 
-    // Ignore any onScroll event that happens as a result of dimensions changing as this should
-    // never cause a scrollLines call, only setScrollPosition can do that.
-    this._suppressOnScrollHandler = true;
-    this._scrollableElement.setScrollDimensions({
-      height: this._renderService.dimensions.css.canvas.height,
-      scrollHeight: this._renderService.dimensions.css.cell.height * (range?.rows ?? this._bufferService.scrollableRows)
-    });
-    this._suppressOnScrollHandler = false;
-
-    // If ydisp has been changed by some other component (input/buffer), then stop animating smooth
-    // scroll and scroll there immediately.
-    if (ydisp !== this._latestYDisp || offset !== this._latestScrollOffset) {
-      this._latestScrollOffset = offset;
-      this._scrollableElement.setScrollPosition({
-        scrollTop: (ydisp + offset) * this._renderService.dimensions.css.cell.height
+      // A geometry change must not scroll the buffer.
+      this._suppressOnScrollHandler = true;
+      this._scrollableElement.setScrollDimensions({
+        height: this._renderService.dimensions.css.canvas.height,
+        scrollHeight: this._renderService.dimensions.css.cell.height * (range?.rows ?? this._bufferService.scrollableRows)
       });
-    }
+      this._suppressOnScrollHandler = false;
 
-    this._isSyncing = false;
+      // Rebase immediately when input or a buffer edit changes the position.
+      if (ydisp !== this._latestYDisp || offset !== this._latestScrollOffset) {
+        this._latestScrollOffset = offset;
+        this._scrollableElement.setScrollPosition({
+          scrollTop: (ydisp + offset) * this._renderService.dimensions.css.cell.height
+        });
+      }
+    } finally {
+      this._suppressOnScrollHandler = false;
+      this._isSyncing = false;
+    }
   }
 
   private _handleScroll(e: IScrollEvent): void {
@@ -252,29 +262,40 @@ export class Viewport extends Disposable {
       return;
     }
     this._isHandlingScroll = true;
-    const range = this._scrollbackRange();
-    const target = Math.round(e.scrollTop / this._renderService.dimensions.css.cell.height) - (range?.offset ?? 0);
-    const lastLoaded = Math.max(0, this._bufferService.scrollableRows - this._bufferService.rows);
-    const newRow = range ? Math.max(0, Math.min(target, lastLoaded)) : target;
-    const diff = newRow - this._bufferService.buffer.ydisp;
-    if (diff !== 0) {
-      this._latestYDisp = newRow;
-      this._onRequestScrollLines.fire(diff);
+    let request: 'older' | 'newer' | undefined;
+    try {
+      const range = this._scrollbackRange();
+      if (!range && this._latestScrollOffset !== 0) {
+        this.syncScrollPosition();
+        return;
+      }
+      const target = Math.round(e.scrollTop / this._renderService.dimensions.css.cell.height) - (range?.offset ?? 0);
+      const lastLoaded = Math.max(0, this._bufferService.scrollableRows - this._bufferService.rows);
+      const newRow = Math.max(0, Math.min(target, lastLoaded));
+      const diff = newRow - this._bufferService.buffer.ydisp;
+      if (diff !== 0) {
+        this._latestYDisp = newRow;
+        this._onRequestScrollLines.fire(diff);
+      }
+      if (target !== newRow) {
+        // Keep the thumb at the loaded edge until the provider can supply rows.
+        this.syncScrollPosition();
+        if (range) {
+          request = target < newRow ? 'older' : 'newer';
+        }
+      }
+    } finally {
+      this._isHandlingScroll = false;
     }
-    if (target !== newRow) {
-      // Keep the thumb at the loaded edge until the addon can supply rows.
-      this.syncScrollPosition();
-    }
-    this._isHandlingScroll = false;
-    if (target !== newRow) {
-      this._scrollbackViewport?.requestPage(target < newRow ? 'older' : 'newer');
+    if (request) {
+      this._scrollbackViewport?.requestPage(request);
     }
   }
 
   private _handleScrollbarScroll(scrollTop: number, preview: boolean): boolean | Promise<void> {
     // Cancel before checking the range. A newer drag can land on loaded rows
     // and never ask the provider for a replacement page.
-    this._cancelScrollbarSeek();
+    this.cancelScrollbarSeek();
     const range = this._scrollbackRange();
     const cellHeight = this._renderService.dimensions.css.cell.height;
     if (!range || !this._scrollbackViewport?.seek || !cellHeight) {
@@ -304,7 +325,7 @@ export class Viewport extends Disposable {
     return completion ?? true;
   }
 
-  private _cancelScrollbarSeek(): void {
+  public cancelScrollbarSeek(): void {
     const seek = this._scrollbarSeek;
     this._scrollbarSeek = undefined;
     seek?.abort();

@@ -1281,6 +1281,44 @@ describe('Terminal', () => {
       assert.equal(anchor.head.line, 0);
     });
 
+    it('rejects malformed page shapes without changing the resident rows', async () => {
+      await terminal.writeP('A\r\nB\r\nC');
+      const anchor = { columns: 10, direction: 'older', head: head() } as const;
+      const malformedPages = [
+        null,
+        {},
+        [null, row('D')],
+        [{ cells: null }, row('D')],
+        [{ cells: [null] }, row('D')],
+        [row('D'), { cells: [{ text: 'X', width: 1, foreground: null }] }],
+        [row('D'), { cells: [{ text: 'X', width: 1, bold: 'yes' }] }]
+      ];
+      for (const page of malformedPages as unknown as ReadonlyArray<ReadonlyArray<IScrollbackRow>>) {
+        assert.equal(await terminal.editScrollback(page, anchor), 'invalid');
+        assert.equal(await terminal.replaceScrollback(page, { columns: 10, viewport: 0 }), 'invalid');
+        assert.deepEqual(contents(), ['A', 'B', 'C']);
+        assert.equal(anchor.head.line, 0);
+      }
+    });
+
+    it('resumes retaining live rows after the scrollback capacity changes while detached', async () => {
+      const api = new Terminal({ cols: 10, rows: 2, scrollback: 5 });
+      const write = (data: string): Promise<void> => new Promise(resolve => api.write(data, resolve));
+      try {
+        await write('A\r\nB\r\nC\r\nD');
+        api.scrollToTop();
+        assert.isTrue(api.setScrollbackWindowActive(true));
+        api.options.scrollback = 0;
+        api.options.scrollback = 5;
+        await write('\r\nE\r\nF\r\nG');
+        const normal = api.buffer.normal;
+        assert.equal(normal.baseY, 3);
+        assert.deepEqual(Array.from({ length: normal.length }, (_, i) => normal.getLine(i)?.translateToString(true)), ['C', 'D', 'E', 'F', 'G']);
+      } finally {
+        api.dispose();
+      }
+    });
+
     it('replaces history repeatedly, preserving live input, markers and the saved cursor', async () => {
       await terminal.writeP('A\r\nB\r\nC\r\nD\x1b7');
       const archived = head();
@@ -1477,6 +1515,19 @@ describe('Terminal', () => {
       assert.isTrue(terminal.setScrollbackWindowActive(true));
       await terminal.writeP('\x1b[?1049hX');
       terminal.clear();
+      await terminal.writeP('\x1b[?1049l\x1b[2;1H\r\nE');
+      assert.deepEqual(contents(), ['A', 'B', 'D', 'E']);
+      assert.equal(terminal.buffer.ydisp, 0);
+    });
+
+    it('keeps the normal history window detached after ED3 in the alternate screen', async () => {
+      await terminal.writeP('A\r\nB\r\nC\r\nD');
+      terminal.scrollToTop();
+      assert.isTrue(terminal.setScrollbackWindowActive(true));
+      await terminal.writeP('\x1b[?1049hX');
+      const alternate = contents();
+      await terminal.writeP('\x1b[3J');
+      assert.deepEqual(contents(), alternate);
       await terminal.writeP('\x1b[?1049l\x1b[2;1H\r\nE');
       assert.deepEqual(contents(), ['A', 'B', 'D', 'E']);
       assert.equal(terminal.buffer.ydisp, 0);

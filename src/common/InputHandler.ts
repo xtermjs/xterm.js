@@ -135,6 +135,8 @@ export class InputHandler extends Disposable implements IInputHandler {
   public readonly onLineFeed = this._onLineFeed.event;
   private readonly _onScroll = this._register(new Emitter<number>());
   public readonly onScroll = this._onScroll.event;
+  private readonly _onClearNormalScrollback = this._register(new Emitter<void>());
+  public readonly onClearNormalScrollback = this._onClearNormalScrollback.event;
   private readonly _onTitleChange = this._register(new Emitter<string>());
   public readonly onTitleChange = this._onTitleChange.event;
   private readonly _onColor = this._register(new Emitter<IColorEvent>());
@@ -1279,15 +1281,21 @@ export class InputHandler extends Disposable implements IInputHandler {
       case 3:
         // Clear scrollback (everything not in viewport)
         const scrollBackSize = this._activeBuffer.lines.length - this._bufferService.rows;
+        const isNormalBuffer = this._activeBuffer === this._bufferService.buffers.normal;
         if (scrollBackSize > 0) {
           this._activeBuffer.lines.trimStart(scrollBackSize);
           this._activeBuffer.ybase = Math.max(this._activeBuffer.ybase - scrollBackSize, 0);
           this._activeBuffer.ydisp = Math.max(this._activeBuffer.ydisp - scrollBackSize, 0);
           // isUserScrolling tracks the normal buffer's viewport, so ED3 on the alt
           // screen must not touch it
-          if (this._activeBuffer === this._bufferService.buffers.normal) {
+          if (isNormalBuffer) {
             this._bufferService.isUserScrolling = false;
           }
+        }
+        if (isNormalBuffer) {
+          this._onClearNormalScrollback.fire();
+        }
+        if (scrollBackSize > 0) {
           // Force a scroll event to refresh viewport
           this._onScroll.fire(0);
         }

@@ -86,6 +86,87 @@ test('the native scrollbar keeps its logical position across a page import', asy
   }
 });
 
+test('a failed provider range read falls back to native scrolling and can recover', async ({ browser }) => {
+  const ctx = await createTestContext(browser);
+  try {
+    await openTerminal(ctx, { cols: 10, rows: 4, smoothScrollDuration: 0 });
+    await ctx.proxy.write('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+    const positions = await ctx.termHandle.evaluate(term => {
+      let failed = false;
+      const provider = {
+        getRange: () => {
+          if (failed) {
+            throw new Error('Range unavailable');
+          }
+          return { rows: 100, offset: 94 };
+        },
+        requestPage: () => {}
+      };
+      term.setScrollbackViewport(provider);
+      failed = true;
+      term.scrollLines(-1);
+      term.setScrollbackViewport(provider);
+      term.scrollLines(-1);
+      const resident = term.buffer.normal.viewportY;
+      failed = false;
+      term.setScrollbackViewport(provider);
+      term.scrollLines(1);
+      return { resident, recovered: term.buffer.normal.viewportY };
+    });
+    expect(positions).toEqual({ resident: 1, recovered: 2 });
+  } finally {
+    await ctx.page.close();
+  }
+});
+
+for (const clear of ['clearScrollback', 'clear', 'ED3'] as const) {
+  test(`an in-flight history seek cannot restore rows after ${clear}`, async ({ browser }) => {
+    const ctx = await createTestContext(browser);
+    try {
+      await openTerminal(ctx, { cols: 10, rows: 4, smoothScrollDuration: 0 });
+      await ctx.proxy.write('A\r\nB\r\nC\r\nD');
+      const read = await ctx.termHandle.evaluateHandle(term => {
+        let signal: AbortSignal | undefined;
+        let complete: (() => void) | undefined;
+        term.setScrollbackViewport({
+          getRange: () => ({ rows: 100, offset: 96 }),
+          requestPage: () => {},
+          seek: (_row, abortSignal) => {
+            signal = abortSignal;
+            return new Promise<void>(resolve => complete = resolve);
+          }
+        });
+        return {
+          hasStarted: () => signal !== undefined,
+          finish: async () => {
+            const rows = Array.from({ length: term.rows }, () => ({ cells: [{ text: 'old', width: 1 as const }] }));
+            try {
+              const status = await term.replaceScrollback(rows, { columns: term.cols, viewport: 0, signal });
+              return { status, aborted: signal?.aborted, history: term.buffer.normal.baseY };
+            } finally {
+              complete?.();
+            }
+          }
+        };
+      });
+      const track = ctx.page.locator('.xterm-scrollbar.xterm-vertical');
+      await track.hover();
+      const bounds = (await track.boundingBox())!;
+      await ctx.page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      expect(await read.evaluate(value => value.hasStarted())).toBe(true);
+
+      if (clear === 'ED3') {
+        await ctx.proxy.write('\x1b[3J');
+      } else {
+        await ctx.termHandle.evaluate((term, method) => term[method](), clear);
+      }
+      expect(await read.evaluate(value => value.finish())).toEqual({ status: 'stale', aborted: true, history: 0 });
+    } finally {
+      await ctx.page.close();
+    }
+  });
+}
+
 test('the scrollbar track and thumb report logical seek targets while the wheel requests adjacent rows', async ({ browser }) => {
   const ctx = await createTestContext(browser);
   try {

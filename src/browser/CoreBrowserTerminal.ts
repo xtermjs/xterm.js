@@ -191,10 +191,9 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     this._register(this._inputHandler.onRequestRefreshRows((e) => this.refresh(e?.start ?? 0, e?.end ?? (this.rows - 1))));
     this._register(this._inputHandler.onRequestSendFocus(() => this._reportFocus()));
     this._register(this._inputHandler.onRequestReset(() => this.reset()));
-    this._register(this._inputHandler.onScroll(() => {
-      if (this._bufferService.scrollbackWindowActive && this.buffer === this.buffers.normal &&
-          this.buffer.ybase < this.rows) {
-        this._cancelScrollbackEdit?.();
+    this._register(this._inputHandler.onClearNormalScrollback(() => {
+      this._invalidateScrollbackRequests();
+      if (this._bufferService.scrollbackWindowActive) {
         this.setScrollbackWindowActive(false);
       }
     }));
@@ -207,6 +206,14 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
     // Setup listeners
     this._register(this._bufferService.onResize(e => this._afterResize(e.cols, e.rows)));
+    this._register(this.optionsService.onSpecificOptionChange('scrollback', () => {
+      const detached = this._bufferService.scrollbackWindowActive;
+      this._discardScrollbackWindow();
+      this._invalidateScrollbackRequests();
+      if (detached && this.buffer === this.buffers.normal) {
+        this._syncScrollbackView();
+      }
+    }));
 
     this._register(this.buffers.onBufferActivate(() => {
       this._cancelScrollbackEdit?.();
@@ -1102,7 +1109,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     super.resize(x, y);
   }
 
-  /** Drop the detached prefix before resize can reflow it into the live screen. */
+  /** Drop detached history when the grid or history capacity changes. */
   private _discardScrollbackWindow(): void {
     if (this._bufferService.scrollbackWindowActive) {
       this._replaceScrollbackPrefix([], 0);
@@ -1161,6 +1168,9 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
   /** Apply a page without moving retained text on screen or altering parser state. */
   public editScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackEditOptions): Promise<ScrollbackEditResult> {
+    if (!Array.isArray(rows)) {
+      return Promise.resolve('invalid');
+    }
     const { columns, direction, discard = 0, head, signal } = options;
     const older = direction === 'older';
     const buffer = this.buffers.normal;
@@ -1216,6 +1226,9 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
   }
 
   public replaceScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackReplaceOptions): Promise<ScrollbackEditResult> {
+    if (!Array.isArray(rows)) {
+      return Promise.resolve('invalid');
+    }
     const { columns, viewport, signal } = options;
     const buffer = this.buffers.normal;
     const lines = buffer.lines;
@@ -1250,8 +1263,8 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
       this._enqueueAfterWrites(() => {
         this._pendingScrollbackClears.delete(cancel);
         try {
-          this._scrollbackWindowEpoch++;
           this._replaceScrollbackPrefix([], 0);
+          this._invalidateScrollbackRequests();
           if (this.buffer === this.buffers.normal) {
             this._syncScrollbackView();
           }
@@ -1331,14 +1344,19 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     this.refresh(0, this.rows - 1);
   }
 
+  private _invalidateScrollbackRequests(): void {
+    this._scrollbackWindowEpoch++;
+    this._cancelScrollbackEdit?.();
+    this._viewport?.cancelScrollbarSeek();
+  }
+
   /**
    * Clear the entire buffer, making the prompt line the new first line.
    */
   public clear(): void {
-    this._cancelScrollbackEdit?.();
-    this._scrollbackWindowEpoch++;
     if (this.buffer === this.buffers.normal) {
       this._bufferService.scrollbackWindowActive = false;
+      this._invalidateScrollbackRequests();
     }
     this.buffer.clearAllMarkers();
     this.buffer.lines.set(0, this.buffer.lines.get(this.buffer.ybase + this.buffer.y)!);
