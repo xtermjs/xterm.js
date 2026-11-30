@@ -613,6 +613,17 @@ declare module '@xterm/xterm' {
     getRange(): { readonly rows: number, readonly offset: number } | undefined;
     /** Called when scrolling requests an adjacent page beyond loaded rows. */
     requestPage(direction: 'older' | 'newer'): void;
+    /**
+     * Called when dragging the scrollbar thumb or clicking the track targets
+     * an unloaded row. A drag seeks on release. The row is the absolute index
+     * of the requested top visible row in the range. For an asynchronous
+     * seek, return a promise that settles when the read and buffer update
+     * finish. The thumb stays at the target until then.
+     * Stop reading and applying the page when the signal is aborted. A new
+     * scrollbar gesture can cancel a seek even if it lands on loaded rows.
+     * If omitted, the provider gets requestPage.
+     */
+    seek?(row: number, signal: AbortSignal): void | Promise<void>;
   }
 
   /** Options for an atomic edit of normal scrollback. */
@@ -1494,7 +1505,8 @@ declare module '@xterm/xterm' {
     /**
      * Set the normal scrollbar's range and resident offset.
      * xterm only draws loaded rows. The provider can load adjacent pages
-     * when scroll input goes past them.
+     * when scroll input goes past them. A provider with `seek` can load an
+     * unloaded row directly when the user drags the thumb or clicks the track.
      * Set undefined to remove the mapping.
      * Passing the same provider again refreshes the scrollbar geometry.
      */

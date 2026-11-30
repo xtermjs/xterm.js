@@ -27,6 +27,7 @@ export class Viewport extends Disposable {
   private _latestYDisp?: number;
   private _latestScrollOffset = 0;
   private _scrollbackViewport: IScrollbackViewport | undefined;
+  private _scrollbarSeek?: AbortController;
   private _isSyncing: boolean = false;
   private _isHandlingScroll: boolean = false;
   private _suppressOnScrollHandler: boolean = false;
@@ -62,7 +63,7 @@ export class Viewport extends Disposable {
       mouseWheelSmoothScroll: true,
       verticalHasArrows: this._optionsService.rawOptions.scrollbar?.showArrows ?? false,
       ...this._getChangeOptions()
-    }, scrollable));
+    }, scrollable, (scrollTop, preview) => this._handleScrollbarScroll(scrollTop, preview)));
     this._register(this._optionsService.onMultipleOptionChange([
       'scrollSensitivity',
       'fastScrollSensitivity',
@@ -100,8 +101,13 @@ export class Viewport extends Disposable {
       ].join('\n');
     }));
 
-    this._register(this._bufferService.onResize(() => this.queueSync()));
+    this._register(toDisposable(() => this._cancelScrollbarSeek()));
+    this._register(this._bufferService.onResize(() => {
+      this._cancelScrollbarSeek();
+      this.queueSync();
+    }));
     this._register(this._bufferService.buffers.onBufferActivate(() => {
+      this._cancelScrollbarSeek();
       // Reset _latestYDisp when switching buffers to prevent stale scroll position
       // from alt buffer contaminating normal buffer scroll position
       this._latestYDisp = undefined;
@@ -174,6 +180,9 @@ export class Viewport extends Disposable {
 
   /** Refresh the logical scrollbar range once the provider's row range changes. */
   public setScrollbackViewport(viewport?: IScrollbackViewport): void {
+    if (viewport !== this._scrollbackViewport) {
+      this._cancelScrollbarSeek();
+    }
     this._scrollbackViewport = viewport;
     this.syncScrollPosition();
   }
@@ -260,6 +269,45 @@ export class Viewport extends Disposable {
     if (target !== newRow) {
       this._scrollbackViewport?.requestPage(target < newRow ? 'older' : 'newer');
     }
+  }
+
+  private _handleScrollbarScroll(scrollTop: number, preview: boolean): boolean | Promise<void> {
+    // Cancel before checking the range. A newer drag can land on loaded rows
+    // and never ask the provider for a replacement page.
+    this._cancelScrollbarSeek();
+    const range = this._scrollbackRange();
+    const cellHeight = this._renderService.dimensions.css.cell.height;
+    if (!range || !this._scrollbackViewport?.seek || !cellHeight) {
+      return false;
+    }
+    if (preview) {
+      return true;
+    }
+    const row = Math.min(range.rows - this._bufferService.rows, Math.round(scrollTop / cellHeight));
+    const lastLoaded = range.offset + Math.max(0, this._bufferService.scrollableRows - this._bufferService.rows);
+    if (row >= range.offset && row <= lastLoaded) {
+      return false;
+    }
+    const seek = new AbortController();
+    this._scrollbarSeek = seek;
+    const completion = this._scrollbackViewport.seek(row, seek.signal);
+    const finish = (): void => {
+      if (this._scrollbarSeek === seek) {
+        this._scrollbarSeek = undefined;
+      }
+    };
+    if (completion) {
+      void completion.then(finish, finish);
+    } else {
+      finish();
+    }
+    return completion ?? true;
+  }
+
+  private _cancelScrollbarSeek(): void {
+    const seek = this._scrollbarSeek;
+    this._scrollbarSeek = undefined;
+    seek?.abort();
   }
 
   public handleTouchScroll(translationY: number): void {

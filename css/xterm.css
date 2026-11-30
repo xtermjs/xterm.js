@@ -220,6 +220,8 @@
 /* xterm.js customization: Override xterm's cursor style */
 .xterm .xterm-scrollable-element > .xterm-scrollbar {
     cursor: default;
+    /* Keep touch drags on the scrollbar instead of panning the page. */
+    touch-action: none;
 }
 
 /* Arrows */

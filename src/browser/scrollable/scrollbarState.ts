@@ -211,6 +211,14 @@ export class ScrollbarState {
     return this._computedSliderPosition;
   }
 
+  public limitScrollPosition(position: number): number {
+    return Math.min(Math.max(0, this._scrollSize - this._visibleSize), Math.max(0, position));
+  }
+
+  public getSliderPositionForScrollPosition(position: number): number {
+    return Math.round(this.limitScrollPosition(position) * this._computedSliderRatio);
+  }
+
   public getDesiredScrollPositionFromOffset(offset: number): number {
     if (!this._computedIsNeeded) {
       return 0;
@@ -240,7 +248,6 @@ export class ScrollbarState {
       return 0;
     }
 
-    const desiredSliderPosition = this._computedSliderPosition + delta;
-    return Math.round(desiredSliderPosition / this._computedSliderRatio);
+    return Math.round(this._scrollPosition + delta / this._computedSliderRatio);
   }
 }

@@ -3,7 +3,7 @@
  * @license MIT
  */
 
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { deepStrictEqual } from 'assert';
 import { createTestContext, openTerminal } from './TestUtils';
 
@@ -81,6 +81,120 @@ test('the native scrollbar keeps its logical position across a page import', asy
     deepStrictEqual(result.before.height < result.residentOnly, true, JSON.stringify(result));
     deepStrictEqual(result.requests, ['older']);
     deepStrictEqual(result.edge, 0);
+  } finally {
+    await ctx.page.close();
+  }
+});
+
+test('the scrollbar track and thumb report logical seek targets while the wheel requests adjacent rows', async ({ browser }) => {
+  const ctx = await createTestContext(browser);
+  try {
+    await openTerminal(ctx, { cols: 10, rows: 4, smoothScrollDuration: 0 });
+    await ctx.proxy.write('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+    const calls = await ctx.termHandle.evaluateHandle(term => {
+      const seeks: number[] = [];
+      const requests: string[] = [];
+      let resolveSeek: (() => void) | undefined;
+      let completedSeekCanceled = false;
+      term.setScrollbackViewport({
+        getRange: () => ({ rows: 100, offset: 40 }),
+        requestPage: direction => requests.push(direction),
+        seek: (row, signal) => {
+          seeks.push(row);
+          if (row > 40) {
+            return new Promise<void>(resolve => resolveSeek = resolve);
+          }
+          signal.addEventListener('abort', () => completedSeekCanceled = true, { once: true });
+        }
+      });
+      return { seeks, requests, finishSeek: () => resolveSeek?.(), wasCompletedSeekCanceled: () => completedSeekCanceled };
+    });
+    const snapshot = () => calls.evaluate(({ seeks, requests }) => ({ seeks, requests }));
+    const track = ctx.page.locator('.xterm-scrollbar.xterm-vertical');
+    await track.hover();
+    const trackBox = (await track.boundingBox())!;
+    const thumbBox = (await track.locator('.xterm-slider').boundingBox())!;
+    const x = thumbBox.x + thumbBox.width / 2;
+    const y = thumbBox.y + thumbBox.height / 2;
+
+    await ctx.page.mouse.click(x, trackBox.y + 1);
+    await ctx.page.mouse.move(x, y);
+    const activeThumb = track.locator('.xterm-slider.xterm-active');
+    await track.locator('.xterm-slider').evaluate(slider => {
+      slider.addEventListener('pointerdown', event => {
+        slider.setAttribute('data-test-pointer-id', String((event as PointerEvent).pointerId));
+      }, { once: true });
+    });
+    await ctx.page.mouse.down();
+    for (const ratio of [0.3, 0.7]) {
+      await ctx.page.mouse.move(x, trackBox.y + (trackBox.height - 1) * ratio);
+      deepStrictEqual(await snapshot(), { seeks: [0], requests: [] });
+      const preview = (await track.locator('.xterm-slider').boundingBox())!;
+      expect(Math.abs(preview.y + preview.height / 2 - (trackBox.y + trackBox.height * ratio))).toBeLessThan(preview.height + 4);
+    }
+    // A fast release can arrive at a position the last pointermove did not reach.
+    await activeThumb.dispatchEvent('pointerup', {
+      pointerId: Number(await activeThumb.getAttribute('data-test-pointer-id')),
+      clientX: x,
+      clientY: trackBox.y + trackBox.height,
+      button: 0,
+      buttons: 0
+    });
+    await ctx.page.mouse.up();
+    deepStrictEqual(await snapshot(), { seeks: [0, 96], requests: [] });
+    expect(await calls.evaluate(value => value.wasCompletedSeekCanceled())).toBe(false);
+    deepStrictEqual(await ctx.termHandle.evaluate(term => term.buffer.normal.viewportY), 2);
+    const pending = (await track.locator('.xterm-slider').boundingBox())!;
+    expect(pending.y).toBeGreaterThan(thumbBox.y);
+    await calls.evaluate(value => value.finishSeek());
+    await expect.poll(async () => (await track.locator('.xterm-slider').boundingBox())!.y).toBe(thumbBox.y);
+
+    await ctx.page.locator('.xterm-screen').hover();
+    await ctx.page.mouse.wheel(0, -100);
+    await expect.poll(snapshot).toEqual({ seeks: [0, 96], requests: ['older'] });
+  } finally {
+    await ctx.page.close();
+  }
+});
+
+test('dragging back to loaded rows cancels a pending scrollbar seek', async ({ browser }) => {
+  const ctx = await createTestContext(browser);
+  try {
+    await openTerminal(ctx, { cols: 10, rows: 4, smoothScrollDuration: 0 });
+    await ctx.proxy.write('A\r\nB\r\nC\r\nD\r\nE\r\nF');
+    const reads = await ctx.termHandle.evaluateHandle(term => {
+      const reads: { row: number, canceled: boolean }[] = [];
+      term.setScrollbackViewport({
+        getRange: () => ({ rows: 100, offset: 94 }),
+        requestPage: () => {},
+        seek: (row, signal?: AbortSignal) => new Promise<void>(resolve => {
+          const read = { row, canceled: false };
+          reads.push(read);
+          signal?.addEventListener('abort', () => {
+            read.canceled = true;
+            resolve();
+          }, { once: true });
+        })
+      });
+      return reads;
+    });
+    const track = ctx.page.locator('.xterm-scrollbar.xterm-vertical');
+    const thumb = track.locator('.xterm-slider');
+    await track.hover();
+    const bounds = (await track.boundingBox())!;
+    const x = bounds.x + bounds.width / 2;
+    const bottom = (await thumb.boundingBox())!;
+    await ctx.page.mouse.click(x, bounds.y + bounds.height / 2);
+    const pending = (await thumb.boundingBox())!;
+    expect(pending.y).toBeLessThan(bottom.y);
+
+    await ctx.page.mouse.move(x, pending.y + pending.height / 2);
+    await ctx.page.mouse.down();
+    await ctx.page.mouse.move(x, bounds.y + bounds.height - 1);
+    await ctx.page.mouse.up();
+    expect(await reads.jsonValue()).toEqual([{ row: expect.any(Number), canceled: true }]);
+    expect((await thumb.boundingBox())!.y).toBe(bottom.y);
+    expect(await ctx.termHandle.evaluate(term => term.buffer.normal.viewportY)).toBe(2);
   } finally {
     await ctx.page.close();
   }
