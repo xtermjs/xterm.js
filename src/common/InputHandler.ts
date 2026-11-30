@@ -3502,7 +3502,7 @@ export class InputHandler extends Disposable implements IInputHandler {
    *
    * | Type                             | Request           | Response (`Pt`)                                       |
    * | -------------------------------- | ----------------- | ----------------------------------------------------- |
-   * | Graphic Rendition (SGR)          | `DCS $ q m ST`    | always reporting `0m` (currently broken)              |
+   * | Graphic Rendition (SGR)          | `DCS $ q m ST`    | `Ps ; Ps ... m`                                       |
    * | Top and Bottom Margins (DECSTBM) | `DCS $ q r ST`    | `Ps ; Ps r`                                           |
    * | Cursor Style (DECSCUSR)          | `DCS $ q SP q ST` | `Ps SP q`                                             |
    * | Protection Attribute (DECSCA)    | `DCS $ q " q ST`  | `Ps " q` (DECSCA 2 is reported as Ps = 0)             |
@@ -3510,7 +3510,6 @@ export class InputHandler extends Disposable implements IInputHandler {
    *
    *
    * TODO:
-   * - fix SGR report
    * - either check which conformance is better suited or remove the report completely
    *   --> we are currently a mixture of all up to VT400 but dont follow anyone strictly
    */
@@ -3528,8 +3527,45 @@ export class InputHandler extends Disposable implements IInputHandler {
     if (data === '"q') return f(`P1$r${this._curAttrData.isProtected() ? 1 : 0}"q`);
     if (data === '"p') return f(`P1$r61;1"p`);
     if (data === 'r') return f(`P1$r${b.scrollTop + 1};${b.scrollBottom + 1}r`);
-    // FIXME: report real SGR settings instead of 0m
-    if (data === 'm') return f(`P1$r0m`);
+    if (data === 'm') {
+      const attr = this._curAttrData.clone();
+      // The hyperlink underline is a renderer hint, not an SGR attribute.
+      attr.extended.urlId = 0;
+      let report = '0';
+      if (attr.isBold()) report += ';1';
+      if (attr.isDim()) report += ';2';
+      if (attr.isItalic()) report += ';3';
+      switch (attr.getUnderlineStyle()) {
+        case UnderlineStyle.SINGLE: report += ';4'; break;
+        case UnderlineStyle.DOUBLE: report += ';21'; break;
+        case UnderlineStyle.CURLY: report += ';4:3'; break;
+        case UnderlineStyle.DOTTED: report += ';4:4'; break;
+        case UnderlineStyle.DASHED: report += ';4:5'; break;
+      }
+      if (attr.isBlink()) report += ';5';
+      if (attr.isInverse()) report += ';7';
+      if (attr.isInvisible()) report += ';8';
+      if (attr.isStrikethrough()) report += ';9';
+      if (attr.isOverline()) report += ';53';
+      const colorSequence = (value: number, base: number): string => {
+        const mode = value & Attributes.CM_MASK;
+        const index = value & Attributes.PCOLOR_MASK;
+        if (mode === Attributes.CM_P16 && base !== 50) {
+          return `;${index < 8 ? base + index : base + 60 + index - 8}`;
+        }
+        if (mode === Attributes.CM_P16 || mode === Attributes.CM_P256) {
+          return `;${base + 8}:5:${index}`;
+        }
+        if (mode === Attributes.CM_RGB) {
+          return `;${base + 8}:2::${AttributeData.toColorRGB(value).join(':')}`;
+        }
+        return '';
+      };
+      report += colorSequence(attr.fg, 30);
+      report += colorSequence(attr.bg, 40);
+      report += colorSequence(attr.extended.underlineColor, 50);
+      return f(`P1$r${report}m`);
+    }
     if (data === ' q') return f(`P1$r${STYLES[opts.cursorStyle] - (opts.cursorBlink ? 1 : 0)} q`);
     return f(`P0$r`);
   }

@@ -1827,6 +1827,30 @@ test.describe('InputHandler Integration Tests', () => {
     });
   });
 
+  test.describe('DECRQSS SGR', () => {
+    test('reports the current attributes without changing subsequent output', async () => {
+      await ctx.proxy.reset();
+      await ctx.proxy.write('\x1b[1;4:3;38;2;1;2;3;48;5;123;58:2::4:5:6mA\x1bP$qm\x1b\\B');
+      deepStrictEqual(recordedData, ['\x1bP1$r0;1;4:3;38:2::1:2:3;48:5:123;58:2::4:5:6m\x1b\\']);
+      deepStrictEqual(await ctx.termHandle.evaluate(term => {
+        const line = term.buffer.active.getLine(0)!;
+        return { text: line.translateToString(true), sameAttributes: line.getCell(0)!.attributesEquals(line.getCell(1)!) };
+      }), { text: 'AB', sameAttributes: true });
+    });
+
+    test('reports the blink attribute even when text blinking is disabled', async () => {
+      const duration = await ctx.proxy.getOption('blinkIntervalDuration');
+      try {
+        await ctx.proxy.setOption('blinkIntervalDuration', 0);
+        await ctx.proxy.reset();
+        await ctx.proxy.write('\x1b[5m\x1bP$qm\x1b\\');
+        deepStrictEqual(recordedData, ['\x1bP1$r0;5m\x1b\\']);
+      } finally {
+        await ctx.proxy.setOption('blinkIntervalDuration', duration);
+      }
+    });
+  });
+
   test.describe('ESC', () => {
     test.describe('DECRC: Save cursor, ESC 7', () => {
       test('should save the absolute cursor position so resizing restores to the correct position', async () => {
