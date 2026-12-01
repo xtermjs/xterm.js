@@ -84,6 +84,34 @@ describe('CircularList', () => {
     });
   });
 
+  describe('prepend', () => {
+    it('inserts in order across the physical wrap and reports one insertion', () => {
+      const list = new CircularList<string>(5);
+      for (const value of ['A', 'B', 'C', 'D', 'E', 'F']) {
+        list.push(value);
+      }
+      list.pop();
+      list.pop();
+      const inserts: { index: number, amount: number }[] = [];
+      list.onInsert(event => inserts.push(event));
+      assert.isTrue(list.prepend(['X', 'Y']));
+      assert.deepEqual(Array.from({ length: list.length }, (_, i) => list.get(i)), ['X', 'Y', 'B', 'C', 'D']);
+      assert.deepEqual(inserts, [{ index: 0, amount: 2 }]);
+    });
+
+    it('leaves the list and events unchanged when there is not enough room', () => {
+      const list = new CircularList<string>(3);
+      list.push('A');
+      list.push('B');
+      const events: string[] = [];
+      list.onInsert(() => events.push('insert'));
+      list.onTrim(() => events.push('trim'));
+      assert.isFalse(list.prepend(['X', 'Y']));
+      assert.deepEqual(Array.from({ length: list.length }, (_, i) => list.get(i)), ['A', 'B']);
+      assert.deepEqual(events, []);
+    });
+  });
+
   describe('splice', () => {
     it('should delete items', () => {
       const list = new CircularList<string>(2);

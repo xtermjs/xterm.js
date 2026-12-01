@@ -32,6 +32,12 @@ export class TestTerminal extends CoreBrowserTerminal {
 }
 
 export class MockTerminal implements ITerminal {
+  public normalScrollbackRowsAdded = 0;
+  public editScrollback!: ITerminal['editScrollback'];
+  public replaceScrollback!: ITerminal['replaceScrollback'];
+  public clearScrollback!: ITerminal['clearScrollback'];
+  public setScrollbackWindowActive!: ITerminal['setScrollbackWindowActive'];
+  public setScrollbackViewport!: ITerminal['setScrollbackViewport'];
   public onBlur!: IEvent<void>;
   public onFocus!: IEvent<void>;
   public onA11yChar!: IEvent<string>;
@@ -220,6 +226,7 @@ export class MockTerminal implements ITerminal {
 }
 
 export class MockBuffer implements IBuffer {
+  public editLines(edit: () => void): void { edit(); }
   public markers!: IMarker[];
   public addMarker(y: number): IMarker {
     throw new Error('Method not implemented.');
@@ -473,6 +480,7 @@ export class MockCharacterJoinerService implements ICharacterJoinerService {
 }
 
 export class MockSelectionService implements ISelectionService {
+  public rebaseSelectionForScrollback!: ISelectionService['rebaseSelectionForScrollback'];
   public serviceBrand: undefined;
   public selectionText: string = '';
   public hasSelection: boolean = false;

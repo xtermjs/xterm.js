@@ -17,7 +17,12 @@ export interface IBufferService {
   readonly rows: number;
   readonly buffer: IBuffer;
   readonly buffers: IBufferSet;
+  readonly normalScrollbackRowsAdded: number;
   isUserScrolling: boolean;
+  /** A detached history window occupies [0, normal.ybase). The live screen follows it. */
+  scrollbackWindowActive: boolean;
+  /** Rows reachable by the scrollbar and Select All in the active buffer. */
+  readonly scrollableRows: number;
   onResize: IEvent<IBufferResizeEvent>;
   onScroll: IEvent<number>;
   scroll(eraseAttr: IAttributeData, isWrapped?: boolean): void;

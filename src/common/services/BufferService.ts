@@ -21,8 +21,21 @@ export class BufferService extends Disposable implements IBufferService {
   public cols: number;
   public rows: number;
   public buffers: IBufferSet;
+  public normalScrollbackRowsAdded = 0;
   /** Whether the user is scrolling (locks the scroll position) */
   public isUserScrolling: boolean = false;
+
+  /** Keep the archived prefix separate from the live viewport during a history read. */
+  public scrollbackWindowActive = false;
+
+  /** Alternate-screen output always uses its own normal scrolling rules. */
+  private get _isReadingScrollback(): boolean {
+    return this.scrollbackWindowActive && this.buffer === this.buffers.normal;
+  }
+
+  public get scrollableRows(): number {
+    return this._isReadingScrollback ? this.buffer.ybase : this.buffer.lines.length;
+  }
 
   private readonly _onResize = this._register(new Emitter<IBufferResizeEvent>());
   public readonly onResize = this._onResize.event;
@@ -57,6 +70,7 @@ export class BufferService extends Disposable implements IBufferService {
   }
 
   public reset(): void {
+    this.scrollbackWindowActive = false;
     this.buffers.reset();
     this.isUserScrolling = false;
   }
@@ -81,7 +95,12 @@ export class BufferService extends Disposable implements IBufferService {
     const topRow = buffer.ybase + buffer.scrollTop;
     const bottomRow = buffer.ybase + buffer.scrollBottom;
 
-    if (buffer.scrollTop === 0) {
+    // A detached window still consumes live rows, even though its prefix stays fixed.
+    if (buffer.scrollTop === 0 && buffer === this.buffers.normal) {
+      this.normalScrollbackRowsAdded++;
+    }
+
+    if (buffer.scrollTop === 0 && !this._isReadingScrollback) {
       // Determine whether the buffer is going to be trimmed after insertion.
       const willBufferBeTrimmed = buffer.lines.isFull;
 
@@ -110,9 +129,14 @@ export class BufferService extends Disposable implements IBufferService {
           buffer.ydisp = Math.max(buffer.ydisp - 1, 0);
         }
       }
+    } else if (buffer.scrollTop === 0 && buffer.markers.length) {
+      // Move live markers with their rows without touching the detached prefix.
+      buffer.editLines(() => {
+        buffer.lines.splice(topRow, 1);
+        buffer.lines.splice(bottomRow, 0, newLine.clone(true));
+      });
     } else {
-      // scrollTop is non-zero which means no line will be going to the
-      // scrollback, instead we can just shift them in-place.
+      // Shift a restricted scroll region or an unmarked detached screen in place.
       const scrollRegionHeight = bottomRow - topRow + 1 /* as it's zero-based */;
       buffer.lines.shiftElements(topRow + 1, scrollRegionHeight - 1, -1);
       buffer.lines.set(bottomRow, newLine.clone(true));
@@ -120,7 +144,7 @@ export class BufferService extends Disposable implements IBufferService {
 
     // Move the viewport to the bottom of the buffer unless the user is
     // scrolling.
-    if (!this.isUserScrolling) {
+    if (!this.isUserScrolling && !this._isReadingScrollback) {
       buffer.ydisp = buffer.ybase;
     }
 
@@ -136,17 +160,18 @@ export class BufferService extends Disposable implements IBufferService {
    */
   public scrollLines(disp: number, suppressScrollEvent?: boolean): void {
     const buffer = this.buffer;
+    const end = this._isReadingScrollback ? Math.max(0, buffer.ybase - this.rows) : buffer.ybase;
     if (disp < 0) {
       if (buffer.ydisp === 0) {
         return;
       }
       this.isUserScrolling = true;
-    } else if (disp + buffer.ydisp >= buffer.ybase) {
+    } else if (!this._isReadingScrollback && disp + buffer.ydisp >= end) {
       this.isUserScrolling = false;
     }
 
     const oldYdisp = buffer.ydisp;
-    buffer.ydisp = Math.max(Math.min(buffer.ydisp + disp, buffer.ybase), 0);
+    buffer.ydisp = Math.max(Math.min(buffer.ydisp + disp, end), 0);
 
     // No change occurred, don't trigger scroll/refresh
     if (oldYdisp === buffer.ydisp) {

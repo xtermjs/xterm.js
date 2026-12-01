@@ -582,6 +582,101 @@ declare module '@xterm/xterm' {
     readonly line: number;
   }
 
+  /** An indexed terminal color (0–255) or a packed 24-bit RGB value. */
+  export type ScrollbackColor = { readonly kind: 'palette' | 'rgb', readonly value: number };
+
+  /** A printable cell. Core supplies a wide character's trailing cell. */
+  export interface IScrollbackCell {
+    /** One terminal cell's printable text, or an empty string for a blank. */
+    readonly text: string;
+    readonly width: 1 | 2;
+    readonly foreground?: ScrollbackColor;
+    readonly background?: ScrollbackColor;
+    readonly bold?: boolean;
+    readonly italic?: boolean;
+    readonly underline?: boolean;
+  }
+
+  /** One physical row at the supplied width. Missing cells are blank. */
+  export interface IScrollbackRow {
+    readonly cells: ReadonlyArray<IScrollbackCell>;
+    /** Whether the row continues the preceding row. */
+    readonly isWrapped?: boolean;
+  }
+
+  /** Maps the loaded normal buffer to an external scrollback range. */
+  export interface IScrollbackViewport {
+    /**
+     * Total rows including the live screen, and the row index of local row
+     * zero in that range. Both values must be safe integers. The offset
+     * must be nonnegative and the range must cover the loaded extent.
+     * xterm uses the loaded range if this returns undefined or an invalid
+     * range, or throws.
+     */
+    getRange(): { readonly rows: number, readonly offset: number } | undefined;
+    /**
+     * Called when scrolling requests an adjacent page beyond loaded rows.
+     * The provider owns cancellation and must discard data from an old
+     * history generation or viewport layout.
+     */
+    requestPage(direction: 'older' | 'newer'): void;
+    /**
+     * Called when dragging the scrollbar thumb or clicking the track targets
+     * an unloaded row. A drag seeks on release. The row is the absolute index
+     * of the requested top visible row in the range. For an asynchronous
+     * seek, return a promise that settles when the read and buffer update
+     * finish. The thumb stays at the target until then.
+     * Stop reading and applying the page when the signal is aborted. A new
+     * scrollbar gesture can cancel a seek even if it lands on loaded rows.
+     * A resize, scrollback capacity change, buffer switch, normal history
+     * clear, provider replacement, or disposal also aborts the seek.
+     * If omitted, the provider gets requestPage.
+     */
+    seek?(row: number, signal: AbortSignal): void | Promise<void>;
+  }
+
+  /** Options for an atomic edit of normal scrollback. */
+  export interface IScrollbackEditOptions {
+    /** Column count at which the page was recorded. */
+    readonly columns: number;
+    /** Insert at the older or newer edge of the resident history. */
+    readonly direction: 'older' | 'newer';
+    /** Rows to drop from the opposite edge when detached. Defaults to zero. */
+    readonly discard?: number;
+    /**
+     * Marker at the first resident row. Required for connected history.
+     */
+    readonly head?: IMarker;
+    /** Cancel before the edit starts. Cancellation resolves as `stale`. */
+    readonly signal?: AbortSignal;
+  }
+
+  /** Options for replacing the resident history. */
+  export interface IScrollbackReplaceOptions {
+    /** Column count at which the page was recorded. */
+    readonly columns: number;
+    /** Top visible row within the replacement page, or zero to rejoin live. */
+    readonly viewport: number;
+    /**
+     * Cancel before the replacement starts. Cancellation resolves as
+     * `stale`.
+     */
+    readonly signal?: AbortSignal;
+  }
+
+  /**
+   * `inserted` commits the whole page. Other outcomes leave its rows unapplied.
+   * `stale` covers an obsolete anchor, size or viewport, an edit that would
+   * discard visible rows, an active alternate screen, a disposed terminal,
+   * a busy queue slot, or cancellation. Edits and replacements share one
+   * slot. A canceled operation can resolve before the write queue reaches
+   * its entry and releases that slot.
+   * `capacity` means the page would evict resident rows. `invalid` means the
+   * page shape, cell data, discard count, wrap boundary or replacement
+   * viewport is invalid.
+   */
+  export type ScrollbackEditResult = 'inserted' | 'stale' | 'capacity' | 'invalid';
+
   /**
    * Represents a disposable that tracks is disposed state.
    */
@@ -1379,6 +1474,72 @@ declare module '@xterm/xterm' {
      * {@link buffer} to reflect the change in the write.
      */
     write(data: string | Uint8Array, callback?: () => void): void;
+
+    /**
+     * Rows scrolled off the top of the normal screen by parsed output.
+     * Includes soft wraps and counts even when scrollback has zero capacity
+     * or the reading window is detached. Survives reset and excludes alternate
+     * screen output, resizing, and history edits. Read it in the write
+     * callback to measure the change for that write.
+     */
+    readonly normalScrollbackRowsAdded: number;
+
+    /**
+     * Import oldest-first rows at the current width. Prepend to
+     * connected history with a marker at row zero and no discarded rows. In a
+     * detached window, edit either edge and optionally discard from the other.
+     * The page and retained archive must start on logical line boundaries.
+     * Each edit is limited to 65,536 grid cells and 65,536 UTF-16 code units.
+     * Core validates and copies the page before queuing the edit, then
+     * checks the buffer and anchor again after earlier writes. The edit
+     * preserves the live parser, markers, selection, saved cursor and
+     * viewport for retained rows.
+     */
+    editScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackEditOptions): Promise<ScrollbackEditResult>;
+
+    /**
+     * Replace the normal history prefix after queued writes
+     * without replacing the live screen. A nonempty page detaches the viewport,
+     * starts at a logical line boundary and must fill it at the requested row.
+     * The grid cell and UTF-16 code unit limits are each the larger of 65,536
+     * and twice the viewport's cell count. The page must fit in scrollback.
+     * An empty page discards detached history and returns to the live screen.
+     * If the viewport is already connected, an empty page returns `stale`.
+     * Validation and cancellation use the same queue slot as
+     * {@link editScrollback}.
+     */
+    replaceScrollback(rows: ReadonlyArray<IScrollbackRow>, options: IScrollbackReplaceOptions): Promise<ScrollbackEditResult>;
+
+    /**
+     * Clear normal scrollback at the current point in the write
+     * queue, including while the alternate screen is active. Preserve both
+     * live screens and parser state. A normal viewport on deleted history
+     * returns to the live screen. The clear aborts pending scrollbar seeks.
+     * The provider must invalidate matching external data and cancel its own
+     * adjacent page reads. The promise rejects if the terminal is disposed
+     * before the clear runs.
+     */
+    clearScrollback(): Promise<void>;
+
+    /**
+     * Restrict the normal viewport to archived rows while live
+     * output continues. The viewport must fit entirely in history to detach.
+     * Returns false if the active buffer or viewport cannot support the change.
+     * Fill any gap to the live screen before rejoining. A terminal resize
+     * or a change to the `scrollback` option discards the detached history
+     * and returns the normal buffer to its live screen.
+     */
+    setScrollbackWindowActive(active: boolean): boolean;
+
+    /**
+     * Set the normal scrollbar's range and resident offset.
+     * xterm only draws loaded rows. The provider can load adjacent pages
+     * when scroll input goes past them. A provider with `seek` can load an
+     * unloaded row directly when the user drags the thumb or clicks the track.
+     * Set undefined to remove the mapping.
+     * Passing the same provider again refreshes the scrollbar geometry.
+     */
+    setScrollbackViewport(viewport?: IScrollbackViewport): void;
 
     /**
      * Writes data to the terminal, followed by a break line character (\n).
