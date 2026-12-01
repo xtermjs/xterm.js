@@ -170,6 +170,37 @@ describe('MouseService _triggerMouseEvent', () => {
     assert.equal(trigger({ col: 0, row: 500, x: 0, y: 0, button: CoreMouseButton.LEFT, action: CoreMouseAction.DOWN }), false);
   });
 
+  describe('move debouncing', () => {
+    for (const protocol of ['DRAG', 'ANY']) {
+      it(`${protocol}: drag within the pressed cell is not reported`, () => {
+        mouseStateService.activeProtocol = protocol;
+        mouseStateService.activeEncoding = 'SGR';
+        assert.equal(trigger({ col: 3, row: 2, x: 30, y: 20, button: CoreMouseButton.LEFT, action: CoreMouseAction.DOWN }), true);
+        // jitter inside the same cell after the press
+        assert.equal(trigger({ col: 3, row: 2, x: 31, y: 21, button: CoreMouseButton.LEFT, action: CoreMouseAction.MOVE }), false);
+        // leaving the cell is a real drag
+        assert.equal(trigger({ col: 4, row: 2, x: 40, y: 21, button: CoreMouseButton.LEFT, action: CoreMouseAction.MOVE }), true);
+        assert.equal(trigger({ col: 4, row: 2, x: 41, y: 21, button: CoreMouseButton.LEFT, action: CoreMouseAction.MOVE }), false);
+        assert.equal(trigger({ col: 4, row: 2, x: 41, y: 21, button: CoreMouseButton.LEFT, action: CoreMouseAction.UP }), true);
+        assert.deepEqual(reports, ['\x1b[<0;4;3M', '\x1b[<32;5;3M', '\x1b[<0;5;3m']);
+      });
+    }
+
+    it('SGR_PIXELS: drag within the pressed pixel is not reported, sub-cell drag is', () => {
+      mouseStateService.activeProtocol = 'DRAG';
+      mouseStateService.activeEncoding = 'SGR_PIXELS';
+      assert.equal(trigger({ col: 3, row: 2, x: 30, y: 20, button: CoreMouseButton.LEFT, action: CoreMouseAction.DOWN }), true);
+      assert.equal(trigger({ col: 3, row: 2, x: 30, y: 20, button: CoreMouseButton.LEFT, action: CoreMouseAction.MOVE }), false);
+      assert.equal(trigger({ col: 3, row: 2, x: 31, y: 20, button: CoreMouseButton.LEFT, action: CoreMouseAction.MOVE }), true);
+    });
+
+    it('drag with a different modifier in the pressed cell is reported', () => {
+      mouseStateService.activeProtocol = 'DRAG';
+      assert.equal(trigger({ col: 3, row: 2, x: 30, y: 20, button: CoreMouseButton.LEFT, action: CoreMouseAction.DOWN, ctrl: false, alt: false, shift: false }), true);
+      assert.equal(trigger({ col: 3, row: 2, x: 30, y: 20, button: CoreMouseButton.LEFT, action: CoreMouseAction.MOVE, ctrl: true, alt: false, shift: false }), true);
+    });
+  });
+
   describe('non-finite coords', () => {
     const nonFiniteCoords = [
       { col: NaN, row: 0, x: 0, y: 0 },
