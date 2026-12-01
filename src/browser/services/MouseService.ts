@@ -520,10 +520,13 @@ export class MouseService implements IMouseService {
     e.col++;
     e.row++;
 
-    // debounce move events at grid or pixel level
+    // debounce move events at grid or pixel level, also right after a button press:
+    // motion is only reported once the pointer reaches a different cell (or pixel)
+    // than the last report, so jitter during a click is not seen as a drag
     if (e.action === CoreMouseAction.MOVE
       && this._lastEvent
-      && this._equalEvents(this._lastEvent, e, this._mouseStateService.isPixelEncoding)
+      && (this._lastEvent.action === CoreMouseAction.MOVE || this._lastEvent.action === CoreMouseAction.DOWN)
+      && this._equalEvents(this._lastEvent, e, this._mouseStateService.isPixelEncoding, true)
     ) {
       return false;
     }
@@ -557,7 +560,7 @@ export class MouseService implements IMouseService {
     };
   }
 
-  private _equalEvents(e1: ICoreMouseEvent, e2: ICoreMouseEvent, pixels: boolean): boolean {
+  private _equalEvents(e1: ICoreMouseEvent, e2: ICoreMouseEvent, pixels: boolean, ignoreAction: boolean = false): boolean {
     if (pixels) {
       if (e1.x !== e2.x) return false;
       if (e1.y !== e2.y) return false;
@@ -566,7 +569,7 @@ export class MouseService implements IMouseService {
       if (e1.row !== e2.row) return false;
     }
     if (e1.button !== e2.button) return false;
-    if (e1.action !== e2.action) return false;
+    if (!ignoreAction && e1.action !== e2.action) return false;
     if (e1.ctrl !== e2.ctrl) return false;
     if (e1.alt !== e2.alt) return false;
     if (e1.shift !== e2.shift) return false;
