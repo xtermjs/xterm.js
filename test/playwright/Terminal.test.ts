@@ -3,7 +3,7 @@
  * @license MIT
  */
 import { test } from '@playwright/test';
-import { deepStrictEqual, notStrictEqual, strictEqual } from 'assert';
+import { deepStrictEqual, notStrictEqual, ok, strictEqual } from 'assert';
 import { ITestContext, createTestContext, openTerminal, pollFor, timeout } from './TestUtils';
 import { IRenderDimensions } from '../../src/browser/renderer/shared/Types';
 
@@ -31,6 +31,34 @@ test.describe('API Integration Tests', () => {
       }
     `);
     await pollFor(ctx.page, 'window.throwMessage', 'You must set the allowProposedApi option to true to use proposed API');
+  });
+
+  test('screen reader rows stay aligned without laying out once per row on resize', async ({ browserName }) => {
+    const rowCount = 40;
+    await openTerminal(ctx, { rows: rowCount, screenReaderMode: true });
+    await ctx.proxy.write(Array.from({ length: rowCount }, () => 'a文').join('\r\n'));
+    const rows = ctx.page.locator('.xterm-accessibility-tree [role="listitem"]');
+    await pollFor(ctx.page, () => rows.last().textContent(), 'a文');
+
+    const cdp = browserName === 'chromium' ? await ctx.page.context().newCDPSession(ctx.page) : undefined;
+    const layoutCount = async () => (await cdp!.send('Performance.getMetrics')).metrics.find(m => m.name === 'LayoutCount')!.value;
+    if (cdp) {
+      await cdp.send('Performance.enable');
+    }
+    const before = cdp ? await layoutCount() : 0;
+    await ctx.proxy.resize(60, rowCount);
+    if (cdp) {
+      const layouts = await layoutCount() - before;
+      ok(layouts < rowCount, `resize forced ${layouts} layouts for ${rowCount} rows`);
+      await cdp.detach();
+    }
+
+    const target = (await ctx.proxy.dimensions)!.css.cell.width * 3;
+    const widths = await rows.evaluateAll(elements => elements.map(e => e.getBoundingClientRect().width));
+    strictEqual(widths.length, rowCount);
+    for (const width of widths) {
+      ok(Math.abs(width - target) < 0.1, `expected row width ${width} to match 3 cells (${target})`);
+    }
   });
 
   test('write', async () => {
