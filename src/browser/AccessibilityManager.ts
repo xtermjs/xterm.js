@@ -195,9 +195,9 @@ export class AccessibilityManager extends Disposable {
         }
         element.setAttribute('aria-posinset', posInSet);
         element.setAttribute('aria-setsize', setSize);
-        this._alignRowWidth(element);
       }
     }
+    this._alignRowWidths(start, end);
     this._announceCharacters();
   }
 
@@ -410,8 +410,8 @@ export class AccessibilityManager extends Disposable {
     }
     for (let i = 0; i < this._terminal.rows; i++) {
       this._refreshRowDimensions(this._rowElements[i]);
-      this._alignRowWidth(this._rowElements[i]);
     }
+    this._alignRowWidths(0, this._rowElements.length - 1);
   }
 
   private _refreshRowDimensions(element: HTMLElement): void {
@@ -427,14 +427,21 @@ export class AccessibilityManager extends Disposable {
    * here is necessary to handle characters that are not covered by the font
    * (e.g. CJK).
    */
-  private _alignRowWidth(element: HTMLElement): void {
-    element.style.transform = '';
-    const width = element.getBoundingClientRect().width;
-    const lastColumn = this._rowColumns.get(element)?.slice(-1)?.[0];
-    if (!lastColumn) {
-      return;
+  private _alignRowWidths(start: number, end: number): void {
+    const rows = this._rowElements.slice(start, end + 1);
+    // Measure all intrinsic widths together. Changing a row between reads
+    // would force the browser to lay out the accessibility tree for every row.
+    for (const row of rows) {
+      row.style.transform = '';
     }
-    const targetWidth = lastColumn * this._renderService.dimensions.css.cell.width;
-    element.style.transform = `scaleX(${targetWidth / width})`;
+    const widths = rows.map(row => row.getBoundingClientRect().width);
+    const cellWidth = this._renderService.dimensions.css.cell.width;
+    for (let i = 0; i < rows.length; i++) {
+      const columns = this._rowColumns.get(rows[i]);
+      const lastColumn = columns?.[columns.length - 1];
+      if (lastColumn && widths[i]) {
+        rows[i].style.transform = `scaleX(${lastColumn * cellWidth / widths[i]})`;
+      }
+    }
   }
 }
