@@ -539,7 +539,8 @@ export class MouseService implements IMouseService {
       if (this._mouseStateService.isDefaultEncoding) {
         this._coreService.triggerBinaryEvent(report);
       } else {
-        this._coreService.triggerDataEvent(report, true);
+        // Preserve the local selection when reporting passive mouse motion.
+        this._coreService.triggerDataEvent(report, e.button !== CoreMouseButton.NONE);
       }
     }
 

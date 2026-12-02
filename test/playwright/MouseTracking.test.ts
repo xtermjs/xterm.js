@@ -1280,17 +1280,22 @@ test.describe('Mouse Tracking Tests', () => {
         { col: 1, row: 1, state: { action: 'release', button: 'left', modifier: { control: false, shift: false, meta: false } } }
       ]);
 
-      // mousemove should report
+      // Mouse motion should report while preserving the selection.
+      await ctx.proxy.write('\x1b[Hselection');
+      await ctx.proxy.select(0, 0, 9);
       await mouseMove(50, 10);
       await pollFor(ctx.page, () => getReports(encoding), [
         { col: 51, row: 11, state: { action: 'move', button: '<none>', modifier: { control: false, shift: false, meta: false } } }
       ]);
+      await pollFor(ctx.page, () => ctx.proxy.getSelection(), 'selection');
       await mouseDown('left');
       await mouseUp('left');
       await pollFor(ctx.page, () => getReports(encoding), [
         { col: 51, row: 11, state: { action: 'press', button: 'left', modifier: { control: false, shift: false, meta: false } } },
         { col: 51, row: 11, state: { action: 'release', button: 'left', modifier: { control: false, shift: false, meta: false } } }
       ]);
+
+      await pollFor(ctx.page, () => ctx.proxy.getSelection(), '');
 
       // test at max rows/cols
       // bug: we are capped at col 95 currently
