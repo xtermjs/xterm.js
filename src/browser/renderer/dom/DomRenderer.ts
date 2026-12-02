@@ -198,6 +198,8 @@ export class DomRenderer extends Disposable implements IRenderer {
       ` font-family: ${this._optionsService.rawOptions.fontFamily};` +
       ` font-size: ${this._optionsService.rawOptions.fontSize}px;` +
       ` font-kerning: none;` +
+      // Chromium narrows adjacent fullwidth punctuation, which would shift the cells after it
+      ` text-spacing-trim: space-all;` +
       ` white-space: pre` +
       `}`;
     styles +=
