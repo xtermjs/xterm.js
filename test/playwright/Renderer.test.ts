@@ -68,4 +68,29 @@ test.describe('DOM Renderer Integration Tests', () => {
       await ctx.page.evaluate(`document.fonts.delete(window.tallFont); delete window.tallFont;`);
     }
   });
+
+  test('#6058: adjacent fullwidth punctuation keeps the width of its cells', async () => {
+    // Chromium narrows adjacent fullwidth punctuation (text-spacing-trim) only with fonts that
+    // support it (e.g. Yu Gothic), so only the computed style check works without such a font
+    await openTerminal(ctx, { cols: 20, rows: 2, fontFamily: '"Courier New", "Yu Gothic", "Hiragino Sans", "PingFang SC", "Noto Sans CJK JP", monospace' });
+    await ctx.proxy.write('。。。。#');
+    await pollFor(ctx.page, `(() => {
+      const row = document.querySelector('#terminal-container .xterm-rows > div');
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const i = node.data.indexOf('#');
+        if (i >= 0) {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const cellWidth = window.term._core._renderService.dimensions.css.cell.width;
+          return Math.round((range.getBoundingClientRect().left - row.getBoundingClientRect().left) / cellWidth * 10) / 10;
+        }
+      }
+      return -1;
+    })()`, 8);
+    if (await ctx.page.evaluate(`CSS.supports('text-spacing-trim', 'space-all')`)) {
+      strictEqual(await ctx.page.evaluate(`getComputedStyle(document.querySelector('#terminal-container .xterm-rows span')).textSpacingTrim`), 'space-all');
+    }
+  });
 });
