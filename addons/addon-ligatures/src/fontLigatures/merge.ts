@@ -33,7 +33,7 @@ function mergeSubtree(mainTree: ILookupTree, mergeTree: ILookupTree, mergedEntri
   // Need to fix this recursively (and handle lookups)
   for (const [glyphId, value] of Object.entries(mergeTree.individual)) {
     // The main tree is guaranteed to have no overlaps between the
-    // individual and range values, so if we match an invididual, there
+    // individual and range values, so if we match an individual, there
     // must not be a range
     if (mainTree.individual[glyphId]) {
       mergeTreeEntry(mainTree.individual[glyphId], value, mergedEntries);
@@ -189,7 +189,7 @@ function mergeSubtree(mainTree: ILookupTree, mergeTree: ILookupTree, mergedEntri
 }
 
 /**
- * Recursively merges the entry forr the mergeTree into the mainTree
+ * Recursively merges the entry for the mergeTree into the mainTree
  *
  * @param mainTree The entry where the values should be merged
  * @param mergeTree The entry to merge into the mainTree

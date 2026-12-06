@@ -47,7 +47,7 @@ export function enableLigatures(term: Terminal, fallbackLigatures: string[] = []
       load(currentCallFontName, CACHE_SIZE)
         .then(f => {
           // Another request may have come in while we were waiting, so make
-          // sure our font is still vaild.
+          // sure our font is still valid.
           if (currentCallFontName === term.options.fontFamily) {
             loadingState = LoadingState.LOADED;
             font = f;
@@ -60,7 +60,7 @@ export function enableLigatures(term: Terminal, fallbackLigatures: string[] = []
         })
         .catch(e => {
           // Another request may have come in while we were waiting, so make
-          // sure our font is still vaild.
+          // sure our font is still valid.
           if (currentCallFontName === term.options.fontFamily) {
             loadingState = LoadingState.FAILED;
             if (term.options.logLevel === 'debug') {
