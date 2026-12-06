@@ -1183,6 +1183,11 @@ export class InputHandler extends Disposable implements IInputHandler {
       this._activeBuffer.getNullCell(this._eraseAttrData()),
       respectProtect
     );
+    if (!respectProtect && start === 0 && end >= line.length) {
+      // Nothing is left on the line that could refer to a marker (OSC links,
+      // decorations), so release them instead of leaking them.
+      this._bufferService.buffer.clearMarkers(this._activeBuffer.ybase + y);
+    }
     if (clearWrap) {
       this._activeBuffer.setWrapped(this._activeBuffer.ybase + y, false);
     }
