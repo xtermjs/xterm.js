@@ -1,7 +1,7 @@
 ## @xterm/addon-image
 
 Inline image output in xterm.js. Supports SIXEL, iTerm's inline image protocol (IIP)
-and partially Kitty's terminal graphics prtocol (TGP).
+and partially Kitty's terminal graphics protocol (TGP).
 
 
 ![](fixture/example.png)
@@ -106,7 +106,7 @@ terminal.loadAddon(imageAddon);
   - Strict base64 handling as of RFC4648 §4 (standard alphabet, optional padding, no separator bytes allowed).
   - Image scaling beyond terminal viewport size is allowed (e.g. `width=200%`).
   - Image pixel size is restricted by `pixelLimit` (pre- and post resizing).
-  - Playload size is restricted by `iipSizeLimit`.
+  - Payload size is restricted by `iipSizeLimit`.
   - size parameter is not mandatory anymore.
   - Cursor gets positioned at the next cell of the last image line.
   - ReportCellSize sequence is supported.

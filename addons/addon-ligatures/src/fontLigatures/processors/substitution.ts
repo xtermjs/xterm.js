@@ -3,11 +3,11 @@ import { SubstitutionTable } from '../tables';
 import getCoverageGlyphIndex from './coverage';
 
 /**
- * Get the substitution glyph for the givne glyph, or null if the glyph was not
+ * Get the substitution glyph for the given glyph, or null if the glyph was not
  * found in the table.
  *
  * @param table JSON representation of the substitution table
- * @param glyphId The index of the glpyh to find substitutions for
+ * @param glyphId The index of the glyph to find substitutions for
  */
 export function getRangeSubstitutionGlyphs(table: SubstitutionTable, glyphId: [number, number]): Map<[number, number] | number, number | null> {
   const replacementStart: number = glyphId[0];

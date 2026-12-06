@@ -298,7 +298,7 @@ export class WebglRenderer extends Disposable implements IRenderer {
   }
 
   /**
-   * Refreshes the char atlas, aquiring a new one if necessary.
+   * Refreshes the char atlas, acquiring a new one if necessary.
    */
   private _refreshCharAtlas(): void {
     if (this.dimensions.device.char.width <= 0 && this.dimensions.device.char.height <= 0) {
@@ -670,7 +670,7 @@ export class WebglRenderer extends Disposable implements IRenderer {
     this.dimensions.device.char.height = Math.ceil(this._charSizeService.height * this._devicePixelRatio);
 
     // Calculate the device cell height, if lineHeight is _not_ 1, the resulting value will be
-    // floored since lineHeight can never be lower then 1, this guarentees the device cell height
+    // floored since lineHeight can never be lower then 1, this guarantees the device cell height
     // will always be larger than device char height.
     this.dimensions.device.cell.height = Math.floor(this.dimensions.device.char.height * this._optionsService.rawOptions.lineHeight);
 
