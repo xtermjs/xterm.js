@@ -2191,6 +2191,18 @@ describe('InputHandler', () => {
       await inputHandler.parseP('\x1b]8;;\x07');
       assert.strictEqual(inputHandler.curAttrData.extended.urlId, 0);
     });
+    it('8: full line erase releases link markers', async () => {
+      await inputHandler.parseP('\x1b]8;;http://localhost:3000\x07text\x1b]8;;\x07');
+      assert.strictEqual(bufferService.buffer.markers.length, 1);
+      await inputHandler.parseP('\x1b[2K');
+      assert.strictEqual(bufferService.buffer.markers.length, 0);
+    });
+    it('8: partial line erase keeps link markers', async () => {
+      await inputHandler.parseP('\x1b]8;;http://localhost:3000\x07text\x1b]8;;\x07');
+      assert.strictEqual(bufferService.buffer.markers.length, 1);
+      await inputHandler.parseP('\x1b[1K');
+      assert.strictEqual(bufferService.buffer.markers.length, 1);
+    });
     it('8: hyperlink with semi-colon', async () => {
       await inputHandler.parseP('\x1b]8;;http://localhost:3000;abc=def\x07');
       assert.notStrictEqual(inputHandler.curAttrData.extended.urlId, 0);
