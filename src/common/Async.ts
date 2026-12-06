@@ -109,6 +109,48 @@ export class MicrotaskTimer implements IDisposable {
   }
 }
 
+/**
+ * Schedules a single runner as a macrotask through a {@link MessageChannel}. In hot paths this is
+ * cheaper than a zero-delay {@link TimeoutTimer}, which has to go through the timer queue and is
+ * subject to timer clamping.
+ */
+export class MessageChannelTimer implements IDisposable {
+  private readonly _channel: MessageChannel;
+  private _runner: (() => void) | undefined;
+  private _isDisposed = false;
+
+  constructor() {
+    this._channel = new MessageChannel();
+    this._channel.port1.onmessage = () => {
+      const runner = this._runner;
+      this._runner = undefined;
+      runner?.();
+    };
+    // Do not keep a Node.js event loop alive just because a message is pending.
+    (this._channel.port1 as any).unref?.();
+    (this._channel.port2 as any).unref?.();
+  }
+
+  public dispose(): void {
+    this.cancel();
+    this._channel.port1.close();
+    this._channel.port2.close();
+    this._isDisposed = true;
+  }
+
+  public cancel(): void {
+    this._runner = undefined;
+  }
+
+  public cancelAndSet(runner: () => void): void {
+    if (this._isDisposed) {
+      throw new Error('Calling cancelAndSet on a disposed MessageChannelTimer');
+    }
+    this._runner = runner;
+    this._channel.port2.postMessage(undefined);
+  }
+}
+
 export class IntervalTimer implements IDisposable {
   private _disposable: IDisposable | undefined;
   private _isDisposed = false;
