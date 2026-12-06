@@ -4,7 +4,7 @@
  * @license MIT
  */
 
-import { TimeoutTimer } from '../Async';
+import { MessageChannelTimer } from '../Async';
 import { Disposable, toDisposable } from '../Lifecycle';
 import { Emitter } from '../Event';
 
@@ -44,7 +44,7 @@ export class WriteBuffer extends Disposable {
   // Set while the chunk at _bufferOffset waits on an async parser handler.
   private _isAwaitingAsyncHandler = false;
 
-  private readonly _innerWriteTimer = this._register(new TimeoutTimer());
+  private readonly _innerWriteTimer = this._register(new MessageChannelTimer());
   private readonly _onWriteParsed = this._register(new Emitter<void>());
   public readonly onWriteParsed = this._onWriteParsed.event;
 
@@ -231,7 +231,7 @@ export class WriteBuffer extends Disposable {
     if (this._store.isDisposed) {
       return;
     }
-    this._innerWriteTimer.cancelAndSet(() => this._innerWrite(lastTime, promiseResult), 0);
+    this._innerWriteTimer.cancelAndSet(() => this._innerWrite(lastTime, promiseResult));
   }
 
   protected _innerWrite(lastTime: number = 0, promiseResult: boolean = true): void {
