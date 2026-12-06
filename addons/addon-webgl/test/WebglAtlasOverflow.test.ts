@@ -20,12 +20,18 @@ interface ITestTextureAtlasConstructor {
 
 interface ITestAtlasPage {
   canvas: HTMLCanvasElement;
+  glyphs: ReadonlyArray<unknown>;
+  percentageUsed: number;
+  currentRow: { x: number, y: number, height: number };
 }
 
 interface ITestTextureAtlas {
   constructor: ITestTextureAtlasConstructor;
   pages: ITestAtlasPage[];
   pageLayoutVersion: number;
+  clearTexture(): void;
+  // eslint-disable-next-line @typescript-eslint/naming-convention
+  _createNewPage(): unknown;
   _overflowSizePage?: ITestAtlasPage;
   _textureSize: number;
 }
@@ -66,6 +72,7 @@ interface ITestWebglAddon extends WebglAddon {
 
 interface IAtlasEventStats {
   removals: number;
+  merges: number;
   maxPages: number;
 }
 
@@ -86,10 +93,13 @@ interface IAtlasLimits {
 
 interface IAtlasState {
   pages: number;
+  glyphs: number;
+  usedPixels: number;
   atlasTextures: number;
   pageLayoutVersion: number;
   overflowPageCreated: boolean;
   removals: number;
+  merges: number;
   maxPages: number;
 }
 
@@ -168,8 +178,8 @@ async function refreshAndWaitForRender(ctx: ITestContext, terminal: 'term' | 'te
   }), terminal);
 }
 
-async function configureAtlasLimits(ctx: ITestContext): Promise<IAtlasLimits> {
-  const limits = await ctx.page.evaluate(() => {
+async function configureAtlasLimits(ctx: ITestContext, maxTextureSize: number = 512): Promise<IAtlasLimits> {
+  const limits = await ctx.page.evaluate(textureSizeLimit => {
     const w = window as unknown as ITestWindow;
     const atlas = w.term._core?._renderService?._renderer?.value?._charAtlas;
     if (!atlas || atlas.constructor.maxAtlasPages === undefined || atlas.constructor.maxTextureSize === undefined) {
@@ -180,9 +190,9 @@ async function configureAtlasLimits(ctx: ITestContext): Promise<IAtlasLimits> {
       maxTextureSize: atlas.constructor.maxTextureSize
     };
     atlas.constructor.maxAtlasPages = 4;
-    atlas.constructor.maxTextureSize = 512;
+    atlas.constructor.maxTextureSize = textureSizeLimit;
     return result;
-  });
+  }, maxTextureSize);
   expect(limits, 'TextureAtlas limits must be initialized').toBeDefined();
   return limits!;
 }
@@ -210,11 +220,16 @@ async function installAtlasEventStats(ctx: ITestContext): Promise<void> {
     }
     const stats: IAtlasEventStats = {
       removals: 0,
+      merges: 0,
       maxPages: atlas.pages.length
     };
     w.atlasEventStats = stats;
-    w.addon.onAddTextureAtlasCanvas(() => {
+    w.addon.onAddTextureAtlasCanvas(canvas => {
       stats.maxPages = Math.max(stats.maxPages, atlas.pages.length);
+      // New pages start at the base texture size, so a larger canvas is a merged page.
+      if (canvas.width > atlas._textureSize) {
+        stats.merges++;
+      }
     });
     w.addon.onRemoveTextureAtlasCanvas(() => stats.removals++);
     return true;
@@ -234,10 +249,13 @@ async function getAtlasState(ctx: ITestContext): Promise<IAtlasState> {
     }
     return {
       pages: atlas.pages.length,
+      glyphs: atlas.pages.reduce((total, page) => total + page.glyphs.length, 0),
+      usedPixels: atlas.pages.reduce((total, page) => total + page.percentageUsed * page.canvas.width * page.canvas.height, 0),
       atlasTextures: glyphRenderer._atlasTextures.length,
       pageLayoutVersion: atlas.pageLayoutVersion,
       overflowPageCreated: !!atlas._overflowSizePage,
       removals: stats.removals,
+      merges: stats.merges,
       maxPages: stats.maxPages
     };
   });
@@ -472,6 +490,131 @@ test.describe('atlas page overflow (#6038)', () => {
       for (let i = 0; i < sampleCols.length; i++) {
         expectSignatureMatches(wideAfterRefresh[i], wideSignatures[i], `wide glyph col ${sampleCols[i]} changed after refresh`);
       }
+    } finally {
+      ctx.page.off('pageerror', onError);
+      await restoreAtlasLimits(ctx, limits).catch(() => {});
+      await ctx.page.close();
+    }
+  });
+
+  test('releases cleared glyphs and can merge pages after a clear', async ({ browser }) => {
+    const ctx = await createTestContext(browser);
+    const errors: string[] = [];
+    const onError = (error: Error): void => { errors.push(error.message); };
+    let limits: IAtlasLimits | undefined;
+    ctx.page.on('pageerror', onError);
+    try {
+      await openTerminal(ctx, { cols: 80, rows: 24 });
+      await loadWebglStrict(ctx);
+      await installAtlasEventStats(ctx);
+
+      const singlePageGlyphs = generateUniqueGlyphFlood(40, 80, 0);
+      await writeAndWaitForRender(ctx, singlePageGlyphs);
+      // The first render event can belong to a frame queued before the write, so poll for the flood.
+      await expect.poll(async () => (await getAtlasState(ctx)).glyphs).toBeGreaterThan(20);
+      // The ASCII warm-up runs from an idle queue that clearTexture() does not cancel. Wait until
+      // the glyph count has stopped changing so no queued warm-up task can land after the baseline
+      // clear. Whether the warm-up glyphs are present at this point is not deterministic, so only
+      // stability is required here.
+      let previousGlyphCount = -1;
+      let unchangedSamples = 0;
+      await expect.poll(async () => {
+        const count = (await getAtlasState(ctx)).glyphs;
+        unchangedSamples = count === previousGlyphCount ? unchangedSamples + 1 : 0;
+        previousGlyphCount = count;
+        return unchangedSamples;
+      }, { intervals: [250], timeout: 10000 }).toBeGreaterThanOrEqual(4);
+      await ctx.page.evaluate(() => {
+        const w = window as unknown as ITestWindow;
+        w.addon?.clearTextureAtlas();
+      });
+      await refreshAndWaitForRender(ctx, 'term');
+      const singlePageState = await getAtlasState(ctx);
+      expect(singlePageState.glyphs, 'the baseline must include the visible flood').toBeGreaterThanOrEqual(40);
+      for (let cycle = 0; cycle < 3; cycle++) {
+        await ctx.page.evaluate(() => {
+          const w = window as unknown as ITestWindow;
+          w.addon?.clearTextureAtlas();
+        });
+        await refreshAndWaitForRender(ctx, 'term');
+        const state = await getAtlasState(ctx);
+        expect(state.glyphs, `single-page glyph entries must remain stable after clear cycle ${cycle + 1}`).toBe(singlePageState.glyphs);
+        expect(Math.abs(state.usedPixels - singlePageState.usedPixels), `single-page pixel accounting must reset after clear cycle ${cycle + 1}`).toBeLessThan(0.001);
+      }
+
+      const clearResult = await ctx.page.evaluate(() => {
+        const w = window as unknown as ITestWindow;
+        const atlas = w.term._core?._renderService?._renderer?.value?._charAtlas;
+        if (!atlas || !atlas.pages[0] || atlas.pages[0].glyphs.length === 0) {
+          throw new Error('a populated atlas page is required');
+        }
+        atlas.pages[0].currentRow = { x: 0, y: 0, height: 0 };
+        const before = atlas.pageLayoutVersion;
+        atlas.clearTexture();
+        const emptied = atlas.pages.every(page => page.glyphs.length === 0 && page.percentageUsed === 0);
+        const after = atlas.pageLayoutVersion;
+        atlas.clearTexture();
+        return { before, after, second: atlas.pageLayoutVersion, emptied };
+      });
+      expect(clearResult.emptied).toBe(true);
+      expect(clearResult.after).toBe(clearResult.before + 1);
+      expect(clearResult.second).toBe(clearResult.after);
+      await refreshAndWaitForRender(ctx, 'term');
+      const redrawn = await getAtlasState(ctx);
+      expect(redrawn.glyphs).toBeGreaterThan(20);
+      await ctx.page.evaluate(() => (window as unknown as ITestWindow).addon?.clearTextureAtlas());
+      await refreshAndWaitForRender(ctx, 'term');
+      const redrawnAgain = await getAtlasState(ctx);
+      expect(redrawnAgain.glyphs).toBe(redrawn.glyphs);
+      expect(Math.abs(redrawnAgain.usedPixels - redrawn.usedPixels)).toBeLessThan(0.001);
+
+      // Allow one level of merging (4 base pages into a page of twice the size).
+      limits = await configureAtlasLimits(ctx, 1024);
+      const glyphsPerChunk = 23 * 40 - 1;
+      const fillAtlas = async (): Promise<void> => {
+        for (let chunk = 0; chunk < 12; chunk++) {
+          await writeAndWaitForRender(ctx, '\x1b[H\x1b[2J' + generateUniqueGlyphFlood(glyphsPerChunk, 80, chunk * glyphsPerChunk));
+        }
+      };
+      await fillAtlas();
+
+      const filledState = await getAtlasState(ctx);
+      expect(filledState.glyphs, 'the flood must exercise cached atlas glyphs').toBeGreaterThan(1000);
+      expect(filledState.merges, 'the flood must exercise atlas page merging').toBeGreaterThan(0);
+      expect(errors, `renderer must not fail while filling pages: ${errors[0] ?? ''}`).toEqual([]);
+
+      // One clear-and-refill cycle is enough to show merging still works on cleared pages.
+      await ctx.page.evaluate(() => {
+        const w = window as unknown as ITestWindow;
+        w.addon?.clearTextureAtlas();
+      });
+      await refreshAndWaitForRender(ctx, 'term');
+      await fillAtlas();
+      const refilledState = await getAtlasState(ctx);
+      expect(refilledState.glyphs, 'refill must exercise cached glyphs after a clear').toBeGreaterThan(1000);
+      expect(refilledState.merges, 'page merging must still work after a clear').toBeGreaterThan(filledState.merges);
+      expect(errors, `renderer must not fail after a clear: ${errors[0] ?? ''}`).toEqual([]);
+
+      // Merging pages that a clear left without glyphs must not depend on their first glyph.
+      const emptyMerge = await ctx.page.evaluate(() => {
+        const w = window as unknown as ITestWindow;
+        const atlas = w.term._core?._renderService?._renderer?.value?._charAtlas;
+        const stats = w.atlasEventStats;
+        if (!atlas || !stats) {
+          throw new Error('atlas and event stats are required');
+        }
+        atlas.clearTexture();
+        const mergesBefore = stats.merges;
+        for (let i = 0; i < 8 && stats.merges === mergesBefore; i++) {
+          atlas._createNewPage();
+        }
+        return { merged: stats.merges > mergesBefore, glyphs: atlas.pages.reduce((total, page) => total + page.glyphs.length, 0) };
+      });
+      expect(emptyMerge.merged, 'empty cleared pages must be mergeable').toBe(true);
+      expect(emptyMerge.glyphs).toBe(0);
+      await refreshAndWaitForRender(ctx, 'term');
+      expect((await getAtlasState(ctx)).glyphs, 'the terminal must redraw after merging empty pages').toBeGreaterThan(20);
+      expect(errors, `renderer must not fail after merging empty pages: ${errors[0] ?? ''}`).toEqual([]);
     } finally {
       ctx.page.off('pageerror', onError);
       await restoreAtlasLimits(ctx, limits).catch(() => {});
