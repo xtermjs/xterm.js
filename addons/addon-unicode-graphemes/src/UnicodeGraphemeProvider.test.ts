@@ -83,4 +83,41 @@ describe('UnicodeGraphemeProvider', () => {
       assert.equal(service.getStringCellWidth('\u2630'), 2);
     });
   });
+
+  describe('format characters (Cf)', () => {
+    const zeroWidthFormatChars = [
+      0x200B,
+      0x200E, 0x200F,
+      0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+      0x2060, 0x2061, 0x2062, 0x2063,
+      0x206A, 0x206B, 0x206C, 0x206D, 0x206E, 0x206F,
+      0xFEFF,
+      0xFFF9, 0xFFFA, 0xFFFB,
+      0x1D173, 0x1D174, 0x1D175, 0x1D176, 0x1D177, 0x1D178, 0x1D179, 0x1D17A,
+      0xE0001
+    ];
+
+    it('should not advance the cursor', () => {
+      for (const cp of zeroWidthFormatChars) {
+        const ch = String.fromCodePoint(cp);
+        assert.equal(service.getStringCellWidth('a' + ch + 'b'), 2, `U+${cp.toString(16).toUpperCase()}`);
+      }
+    });
+    it('should report a width of 0', () => {
+      for (const cp of zeroWidthFormatChars) {
+        assert.equal(provider.wcwidth(cp), 0, `U+${cp.toString(16).toUpperCase()}`);
+      }
+    });
+    it('should attach a format character to the preceding cluster', () => {
+      assert.deepEqual(clusters(provider, 'a\u200Bb'), ['a\u200B', 'b']);
+    });
+    it('should not join a leading format character to the following character', () => {
+      assert.deepEqual(clusters(provider, '\u200Ba'), ['\u200B', 'a']);
+    });
+    it('should not affect existing cluster widths', () => {
+      assert.equal(service.getStringCellWidth('\u{1F6D1}\u200D\u{1F6D1}'), 2);
+      assert.deepEqual(clusters(provider, 'a\u0301'), ['a\u0301']);
+      assert.equal(service.getStringCellWidth('a\u0301'), 1);
+    });
+  });
 });
