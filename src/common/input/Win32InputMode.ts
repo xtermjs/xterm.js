@@ -228,6 +228,13 @@ export class Win32InputMode {
         if (codePoint >= 0x61 && codePoint <= 0x7A) { // a-z
           return codePoint - 0x60;
         }
+        // Non-Latin layout: derive control char from the physical key position.
+        if (ev.code.startsWith('Key') && ev.code.length === 4) {
+          const letter = ev.code.charCodeAt(3);
+          if (letter >= 0x41 && letter <= 0x5A) {
+            return letter - 0x40;
+          }
+        }
       }
 
       return codePoint;
