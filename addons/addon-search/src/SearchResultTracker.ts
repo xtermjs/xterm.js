@@ -4,7 +4,7 @@
  */
 
 import type { ISearchResultChangeEvent } from '@xterm/addon-search';
-import type { IDisposable } from '@xterm/xterm';
+import type { IDecoration, IDisposable } from '@xterm/xterm';
 import { Emitter, type IEvent } from 'common/Event';
 import { Disposable } from 'common/Lifecycle';
 import type { ISearchResult } from './SearchEngine';
@@ -13,6 +13,7 @@ import type { ISearchResult } from './SearchEngine';
  * Interface for managing a currently selected decoration.
  */
 interface ISelectedDecoration extends IDisposable {
+  decorations: IDecoration[];
   match: ISearchResult;
 }
 
@@ -46,6 +47,20 @@ export class SearchResultTracker extends Disposable {
    */
   public set selectedDecoration(decoration: ISelectedDecoration | undefined) {
     this._selectedDecoration = decoration;
+  }
+
+  /**
+   * Gets the current position of the selected match. The row is taken from the decoration's
+   * marker so it stays correct when the buffer is trimmed. Returns undefined if there is no
+   * selected match or it is no longer in the buffer.
+   */
+  public get selectedMatchPosition(): ISearchResult | undefined {
+    const selected = this._selectedDecoration;
+    const marker = selected?.decorations[0]?.marker;
+    if (!selected || !marker || marker.isDisposed || marker.line === -1) {
+      return undefined;
+    }
+    return { ...selected.match, row: marker.line };
   }
 
   /**

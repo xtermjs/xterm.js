@@ -73,9 +73,33 @@ export class SearchAddon extends Disposable implements ITerminalAddon, ISearchAp
       this._highlightTimeout.value = disposableTimeout(() => {
         const term = this._state.cachedSearchTerm;
         this._state.clearCachedTerm();
-        this.findPrevious(term!, { ...this._state.lastSearchOptions, incremental: true }, { noScroll: true });
+        this._refreshMatches(term!, { ...this._state.lastSearchOptions, incremental: true });
       }, 200);
     }
+  }
+
+  /**
+   * Re-runs the search after the buffer changed, keeping the previously active match selected
+   * when it still exists. Otherwise falls back to selecting the previous match from the current
+   * selection.
+   */
+  private _refreshMatches(term: string, searchOptions: ISearchOptions): void {
+    const previousMatch = this._resultTracker.selectedMatchPosition;
+
+    this._onBeforeSearch.fire();
+    this._state.lastSearchOptions = searchOptions;
+    this._highlightAllMatches(term, searchOptions);
+
+    const index = previousMatch ? this._resultTracker.findResultIndex(previousMatch) : -1;
+    if (index !== -1) {
+      this._selectResult(this._resultTracker.searchResults[index], searchOptions.decorations, true);
+    } else {
+      this._findPreviousAndSelect(term, searchOptions, { noScroll: true });
+    }
+    this._fireResults(searchOptions);
+    this._state.cachedSearchTerm = term;
+
+    this._onAfterSearch.fire();
   }
 
   public clearDecorations(retainCachedSearchTerm?: boolean): void {
