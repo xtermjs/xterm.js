@@ -3,8 +3,7 @@
  * @license MIT
  */
 
-import { assert } from 'chai
-';
+import { assert } from 'chai';
 import { customGlyphDefinitions } from './CustomGlyphDefinitions';
 import { CustomGlyphDefinitionType, type CustomGlyphDefinitionPart } from './Types';
 
