@@ -199,6 +199,8 @@ export class MockOscLinkService implements IOscLinkService {
   }
   public addLineToLink(linkId: number, y: number): void {
   }
+  public releaseUnusedMarkers(_activeLinkId?: number): void {
+  }
 }
 
 // defaults to V6 always to keep tests passing
