@@ -507,6 +507,83 @@ test.describe('Search Tests', () => {
       });
     });
   });
+  test.describe('#3886 active match changing when new lines are written', () => {
+    test.beforeEach(async () => {
+      await ctx.page.evaluate(`
+        window.calls = [];
+        window.search.onDidChangeResults(e => window.calls.push(e));
+      `);
+      await ctx.proxy.write('abc bc c\r\n'.repeat(3));
+      strictEqual(await ctx.page.evaluate(`window.search.findNext('abc', { decorations: { activeMatchColorOverviewRuler: '#ff0000' } })`), true);
+      strictEqual(await ctx.page.evaluate(`window.search.findNext('abc', { decorations: { activeMatchColorOverviewRuler: '#ff0000' } })`), true);
+      deepStrictEqual(await ctx.page.evaluate('window.calls'), [
+        { resultCount: 3, resultIndex: 0 },
+        { resultCount: 3, resultIndex: 1 }
+      ]);
+    });
+    test('should keep the active match after the selection is cleared', async () => {
+      await ctx.page.evaluate(`window.term.clearSelection()`);
+      await ctx.proxy.write('abc bc c\r\n');
+      await timeout(300);
+      deepStrictEqual(await ctx.page.evaluate('window.calls'), [
+        { resultCount: 3, resultIndex: 0 },
+        { resultCount: 3, resultIndex: 1 },
+        { resultCount: 4, resultIndex: 1 }
+      ]);
+    });
+    test('should keep the active match after user input clears the selection', async () => {
+      await ctx.page.evaluate(`window.term.input('x')`);
+      strictEqual(await ctx.proxy.hasSelection(), false);
+      await ctx.proxy.write('abc bc c\r\n');
+      await timeout(300);
+      deepStrictEqual(await ctx.page.evaluate('window.calls'), [
+        { resultCount: 3, resultIndex: 0 },
+        { resultCount: 3, resultIndex: 1 },
+        { resultCount: 4, resultIndex: 1 }
+      ]);
+    });
+    test('should continue from the active match on the next findNext', async () => {
+      await ctx.page.evaluate(`window.term.clearSelection()`);
+      await ctx.proxy.write('abc bc c\r\n');
+      await timeout(300);
+      strictEqual(await ctx.page.evaluate(`window.search.findNext('abc', { decorations: { activeMatchColorOverviewRuler: '#ff0000' } })`), true);
+      deepStrictEqual(await ctx.page.evaluate('window.calls'), [
+        { resultCount: 3, resultIndex: 0 },
+        { resultCount: 3, resultIndex: 1 },
+        { resultCount: 4, resultIndex: 1 },
+        { resultCount: 4, resultIndex: 2 }
+      ]);
+    });
+  });
+
+  test.describe('#3886 active match when the buffer is trimmed', () => {
+    test('should keep the active match when earlier lines are trimmed', async () => {
+      const scrollback = await ctx.page.evaluate('window.term.options.scrollback');
+      await ctx.page.evaluate('window.term.options.scrollback = 0');
+      try {
+        await ctx.page.evaluate(`
+          window.calls = [];
+          window.search.onDidChangeResults(e => window.calls.push(e));
+        `);
+        await ctx.proxy.write('abc 0\r\nabc 1\r\nabc 2\r\n' + 'x\r\n'.repeat(20));
+        strictEqual(await ctx.page.evaluate(`window.search.findNext('abc', { decorations: { activeMatchColorOverviewRuler: '#ff0000' } })`), true);
+        strictEqual(await ctx.page.evaluate(`window.search.findNext('abc', { decorations: { activeMatchColorOverviewRuler: '#ff0000' } })`), true);
+        // Trim 'abc 0' out of the buffer, the active match 'abc 1' moves to index 0
+        await ctx.proxy.write('x\r\n');
+        await timeout(300);
+        deepStrictEqual(await ctx.page.evaluate('window.calls'), [
+          { resultCount: 3, resultIndex: 0 },
+          { resultCount: 3, resultIndex: 1 },
+          { resultCount: 2, resultIndex: 0 }
+        ]);
+        strictEqual(await ctx.proxy.getSelection(), 'abc');
+        deepStrictEqual((await ctx.proxy.getSelectionPosition())?.start, { x: 0, y: 0 });
+      } finally {
+        await ctx.page.evaluate(`window.term.options.scrollback = ${scrollback}`);
+      }
+    });
+  });
+
   test.describe('#3834 lines with null characters before search terms', () => {
     // This case can be triggered by the prompt when using starship under conpty
     test('should find all matches on a line containing null characters', async () => {
