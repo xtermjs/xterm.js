@@ -63,6 +63,40 @@ namespace GitBranchSymbolsParts {
 }
 
 export const customGlyphDefinitions: { [index: string]: CustomGlyphCharacterDefinition | undefined } = {
+  // #region Bracket Pieces (239B-23AD)
+
+  // https://www.unicode.org/charts/PDF/U2300.pdf
+  //
+  // These are drawn as strokes spanning the full cell height so that pieces stacked in adjacent
+  // rows join seamlessly, which is needed for tall delimiters built from them.
+
+  // Parentheses (239B-23A0)
+  '⎛': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.707,0 C.5,.17,.306,.45,.306,1', strokeWidth: 1 },
+  '⎜': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.306,0 L.306,1', strokeWidth: 1 },
+  '⎝': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.306,0 C.306,.55,.5,.83,.707,1', strokeWidth: 1 },
+  '⎞': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.293,0 C.5,.17,.694,.45,.694,1', strokeWidth: 1 },
+  '⎟': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.694,0 L.694,1', strokeWidth: 1 },
+  '⎠': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.694,0 C.694,.55,.5,.83,.293,1', strokeWidth: 1 },
+
+  // Square brackets (23A1-23A6)
+  '⎡': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.772,.041 L.306,.041 L.306,1', strokeWidth: 1 },
+  '⎢': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.306,0 L.306,1', strokeWidth: 1 },
+  '⎣': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.306,0 L.306,.959 L.772,.959', strokeWidth: 1 },
+  '⎤': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.228,.041 L.694,.041 L.694,1', strokeWidth: 1 },
+  '⎥': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.694,0 L.694,1', strokeWidth: 1 },
+  '⎦': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.694,0 L.694,.959 L.228,.959', strokeWidth: 1 },
+
+  // Curly brackets (23A7-23AD)
+  '⎧': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.5,1 L.5,.22 C.5,.1,.6,.037,.76,.037 L.987,.037', strokeWidth: 1 },
+  '⎨': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.5,0 L.5,.2 C.5,.42,.35,.5,.04,.5 C.35,.5,.5,.58,.5,.8 L.5,1', strokeWidth: 1 },
+  '⎩': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.5,0 L.5,.78 C.5,.9,.6,.963,.76,.963 L.987,.963', strokeWidth: 1 },
+  '⎪': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.5,0 L.5,1', strokeWidth: 1 },
+  '⎫': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.5,1 L.5,.22 C.5,.1,.4,.037,.24,.037 L.013,.037', strokeWidth: 1 },
+  '⎬': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.5,0 L.5,.2 C.5,.42,.65,.5,.96,.5 C.65,.5,.5,.58,.5,.8 L.5,1', strokeWidth: 1 },
+  '⎭': { type: CustomGlyphDefinitionType.PATH_FUNCTION, data: 'M.5,0 L.5,.78 C.5,.9,.4,.963,.24,.963 L.013,.963', strokeWidth: 1 },
+
+  // #endregion
+
   // #region Box Drawing (2500-257F)
 
   // https://www.unicode.org/charts/PDF/U2500.pdf
