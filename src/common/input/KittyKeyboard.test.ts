@@ -772,6 +772,35 @@ describe('KittyKeyboard', () => {
       });
     });
 
+    describe('REPORT_ALTERNATE_KEYS with non-Latin layout', () => {
+      const flags = KittyKeyboardFlags.DISAMBIGUATE_ESCAPE_CODES | KittyKeyboardFlags.REPORT_ALTERNATE_KEYS;
+
+      it('Cyrillic Ctrl+C reports base layout key', () => {
+        const result = kitty.evaluate(createEvent({ key: 'с', code: 'KeyC', keyCode: 67, ctrlKey: true }), flags);
+        assert.strictEqual(result.key, '\x1b[1089::99;5u');
+      });
+
+      it('Cyrillic Ctrl+Shift+C reports shifted and base layout key', () => {
+        const result = kitty.evaluate(createEvent({ key: 'С', code: 'KeyC', keyCode: 67, ctrlKey: true, shiftKey: true }), flags);
+        assert.strictEqual(result.key, '\x1b[99:1057;6u');
+      });
+
+      it('same-key case does not add base sub-field (US Ctrl+C)', () => {
+        const result = kitty.evaluate(createEvent({ key: 'c', code: 'KeyC', keyCode: 67, ctrlKey: true }), flags);
+        assert.strictEqual(result.key, '\x1b[99;5u');
+      });
+
+      it('same-key case does not add base sub-field (Ctrl+period)', () => {
+        const result = kitty.evaluate(createEvent({ key: '.', code: 'Period', keyCode: 190, ctrlKey: true }), flags);
+        assert.strictEqual(result.key, '\x1b[46;5u');
+      });
+
+      it('behavior unchanged without REPORT_ALTERNATE_KEYS (flags 1)', () => {
+        const result = kitty.evaluate(createEvent({ key: 'с', code: 'KeyC', keyCode: 67, ctrlKey: true }), KittyKeyboardFlags.DISAMBIGUATE_ESCAPE_CODES);
+        assert.strictEqual(result.key, '\x1b[1089;5u');
+      });
+    });
+
     describe('release events without REPORT_EVENT_TYPES', () => {
       const flags = KittyKeyboardFlags.DISAMBIGUATE_ESCAPE_CODES;
 

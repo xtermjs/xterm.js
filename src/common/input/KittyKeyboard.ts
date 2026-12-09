@@ -279,6 +279,39 @@ export class KittyKeyboard {
   }
 
   /**
+   * Get the base-layout (US PC-101) key code from the physical key code.
+   * Used for Kitty REPORT_ALTERNATE_KEYS to report the base layout key.
+   */
+  private _getBaseLayoutKeyCode(ev: IKeyboardEvent): number | undefined {
+    if (ev.code.startsWith('Key') && ev.code.length === 4) {
+      const letter = ev.code.charAt(3).toLowerCase();
+      if (letter >= 'a' && letter <= 'z') {
+        return letter.charCodeAt(0);
+      }
+    }
+    if (ev.code.startsWith('Digit') && ev.code.length === 6) {
+      const digit = ev.code.charAt(5);
+      if (digit >= '0' && digit <= '9') {
+        return digit.charCodeAt(0);
+      }
+    }
+    switch (ev.code) {
+      case 'Semicolon': return 59;
+      case 'Equal': return 61;
+      case 'Comma': return 44;
+      case 'Minus': return 45;
+      case 'Period': return 46;
+      case 'Slash': return 47;
+      case 'Backquote': return 96;
+      case 'BracketLeft': return 91;
+      case 'Backslash': return 92;
+      case 'BracketRight': return 93;
+      case 'Quote': return 39;
+    }
+    return undefined;
+  }
+
+  /**
    * Build CSI letter sequence for arrow keys, Home, End.
    * Format: CSI [1;mod] letter
    */
@@ -369,7 +402,21 @@ export class KittyKeyboard {
     let shiftedKey: number | undefined;
     if (reportAlternateKeys && ev.shiftKey && ev.key.length === 1 && !isFunc && !isMod) {
       shiftedKey = ev.key.codePointAt(0);
-      seq += ':' + shiftedKey;
+    }
+
+    let baseLayoutKey: number | undefined;
+    if (reportAlternateKeys && !isFunc && !isMod) {
+      const base = this._getBaseLayoutKeyCode(ev);
+      if (base !== undefined && base !== keyCode) {
+        baseLayoutKey = base;
+      }
+    }
+
+    if (shiftedKey !== undefined || baseLayoutKey !== undefined) {
+      seq += ':' + (shiftedKey ?? '');
+      if (baseLayoutKey !== undefined) {
+        seq += ':' + baseLayoutKey;
+      }
     }
 
     const reportAssociatedText = !!(flags & KittyKeyboardFlags.REPORT_ASSOCIATED_TEXT) &&

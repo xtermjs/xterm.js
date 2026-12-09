@@ -128,6 +128,10 @@ describe('Win32InputMode', () => {
       it('Ctrl+Shift+A (uppercase) produces 0x01', () => test({ code: 'KeyA', key: 'A', keyCode: 65, ctrlKey: true, shiftKey: true }, true, p => assert.strictEqual(p!.uc, 0x01)));
       it('Ctrl+Shift+C (uppercase) produces 0x03', () => test({ code: 'KeyC', key: 'C', keyCode: 67, ctrlKey: true, shiftKey: true }, true, p => assert.strictEqual(p!.uc, 0x03)));
       it('Ctrl+Alt+C does not produce control char', () => test({ code: 'KeyC', key: 'c', keyCode: 67, ctrlKey: true, altKey: true }, true, p => assert.strictEqual(p!.uc, 99)));
+      it('Ctrl+Cyrillic с (non-Latin layout) produces control char from physical key', () => {
+        const result = win32.evaluateKeyboardEvent(ev({ code: 'KeyC', key: 'с', keyCode: 67, ctrlKey: true }), true);
+        assert.strictEqual(result.key, '\x1b[67;46;3;1;8;1_');
+      });
     });
 
     describe('scan codes', () => {
