@@ -335,6 +335,14 @@ export class Buffer extends Disposable implements IBuffer {
 
   private _reflowLarger(newCols: number, newRows: number): void {
     const reflowCursorLine = this._optionsService.rawOptions.reflowCursorLine;
+    if (!reflowCursorLine) {
+      // The wrapped line containing the cursor is left for the program to redraw. Its rows no
+      // longer fill the wider layout, so they can't stay wrapped continuations of each other.
+      const range = this.getWrappedRangeForLine(this.ybase + this.y);
+      for (let y = range.first + 1; y <= range.last; y++) {
+        this.setWrapped(y, false);
+      }
+    }
     const toRemove: number[] = reflowLargerGetLinesToRemove(this.lines, this._cols, newCols, this.ybase + this.y, this.getNullCell(DEFAULT_ATTR_DATA), reflowCursorLine);
     if (toRemove.length > 0) {
       const newLayoutResult = reflowLargerCreateNewLayout(this.lines, toRemove);

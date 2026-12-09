@@ -381,6 +381,36 @@ describe('Buffer', () => {
         buffer.resize(5, 10);
         assert.notEqual(buffer.lines.get(0)!.translateToString(), 'abcde');
       });
+      describe('cursor line is not reflowed when growing (#3482)', () => {
+        beforeEach(() => {
+          buffer.fillViewportRows();
+          buffer.resize(10, 5);
+          const text = 'abcdefghijklmno';
+          for (let i = 0; i < 10; i++) {
+            buffer.lines.get(0)!.set(i, [0, text[i], 1, text.charCodeAt(i)]);
+          }
+          for (let i = 0; i < 5; i++) {
+            buffer.lines.get(1)!.set(i, [0, text[10 + i], 1, text.charCodeAt(10 + i)]);
+          }
+          buffer.setWrapped(1, true);
+          buffer.y = 1;
+          buffer.x = 5;
+        });
+        it('should clear isWrapped on the rows it leaves in place', () => {
+          buffer.resize(20, 5);
+          assert.equal(buffer.lines.get(0)!.translateToString(true), 'abcdefghij');
+          assert.equal(buffer.lines.get(1)!.translateToString(true), 'klmno');
+          assert.equal(buffer.lines.get(1)!.isWrapped, false);
+          assert.deepEqual(buffer.getWrappedRangeForLine(1), { first: 1, last: 1 });
+        });
+        it('should not insert blank cells when a later resize reflows the former cursor line', () => {
+          buffer.resize(20, 5);
+          buffer.y = 3;
+          buffer.resize(30, 5);
+          assert.equal(buffer.lines.get(0)!.translateToString(true), 'abcdefghij');
+          assert.equal(buffer.lines.get(1)!.translateToString(true), 'klmno');
+        });
+      });
       it('should discard parts of wrapped lines that go out of the scrollback', () => {
         buffer.fillViewportRows();
         optionsService.options.scrollback = 1;
