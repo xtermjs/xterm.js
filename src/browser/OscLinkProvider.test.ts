@@ -15,6 +15,7 @@ class TestOscLinkService implements IOscLinkService {
   public serviceBrand: any;
   public registerLink(_linkData: IOscLinkData): number { return 0; }
   public addLineToLink(_linkId: number, _y: number): void { }
+  public releaseUnusedMarkers(_activeLinkId?: number): void { }
   public getLinkData(linkId: number): IOscLinkData | undefined {
     return { uri: `https://example.com/${linkId}` };
   }

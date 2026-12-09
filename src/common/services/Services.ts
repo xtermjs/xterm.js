@@ -316,6 +316,11 @@ export interface IOscLinkService {
   addLineToLink(linkId: number, y: number): void;
   /** Get the link data associated with a link ID. */
   getLinkData(linkId: number): IOscLinkData | undefined;
+  /**
+   * Releases markers of links that are no longer referred to by any cell on their line.
+   * @param activeLinkId A link that is still current and must be kept.
+   */
+  releaseUnusedMarkers(activeLinkId?: number): void;
 }
 
 /*

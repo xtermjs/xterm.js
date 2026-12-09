@@ -2204,6 +2204,40 @@ describe('InputHandler', () => {
       await inputHandler.parseP('\x1b]8;;\x07');
       assert.strictEqual(inputHandler.curAttrData.extended.urlId, 0);
     });
+    it('8: link markers are released when all cells of the link are overwritten', async () => {
+      await inputHandler.parseP('\x1b]8;id=1;http://localhost:3000\x07text\x1b]8;;\x07');
+      assert.strictEqual(bufferService.buffer.markers.length, 1);
+      await inputHandler.parseP('\x1b[1;1Hplain');
+      assert.strictEqual(bufferService.buffer.markers.length, 0);
+    });
+    it('8: link markers are kept while a cell still refers to the link', async () => {
+      await inputHandler.parseP('\x1b]8;id=1;http://localhost:3000\x07text\x1b]8;;\x07');
+      assert.strictEqual(bufferService.buffer.markers.length, 1);
+      // Erase all but the last cell of the link
+      await inputHandler.parseP('\x1b[1;3H\x1b[1K');
+      assert.strictEqual(bufferService.buffer.markers.length, 1);
+      await inputHandler.parseP('\x1b[1;4H\x1b[1K');
+      assert.strictEqual(bufferService.buffer.markers.length, 0);
+    });
+    it('8: link markers do not accumulate on the alternate buffer', async () => {
+      await inputHandler.parseP('\x1b[?1049h');
+      for (let y = 1; y <= bufferService.rows; y++) {
+        await inputHandler.parseP(`\x1b[${y};1H\x1b]8;id=1;http://localhost:3000\x07link\x1b]8;;\x07`);
+      }
+      assert.strictEqual(bufferService.buffer.markers.length, bufferService.rows);
+      for (let y = 1; y <= bufferService.rows; y++) {
+        await inputHandler.parseP(`\x1b[${y};1Hplain`);
+      }
+      assert.strictEqual(bufferService.buffer.markers.length, 0);
+    });
+    it('8: reconciling the alternate buffer keeps links of the normal buffer', async () => {
+      await inputHandler.parseP('\x1b]8;id=1;http://localhost:3000\x07');
+      const linkId = inputHandler.curAttrData.extended.urlId;
+      await inputHandler.parseP('text\x1b]8;;\x07');
+      await inputHandler.parseP('\x1b[?1049h\x1b[1;1H\x1b]8;id=2;http://localhost:3001\x07link\x1b]8;;\x07\x1b[1;1Hplain');
+      assert.strictEqual(bufferService.buffer.markers.length, 0);
+      assert.deepStrictEqual(oscLinkService.getLinkData(linkId), { id: '1', uri: 'http://localhost:3000' });
+    });
     it('104: restore events', async () => {
       const stack: IColorEvent[] = [];
       inputHandler.onColor(ev => stack.push(ev));

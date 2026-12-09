@@ -498,6 +498,11 @@ export class InputHandler extends Disposable implements IInputHandler {
       }
     }
 
+    // Release link markers whose cells were overwritten or erased by this parse. Without this
+    // they would only be released when their line is trimmed, which never happens on the
+    // alternate screen.
+    this._oscLinkService.releaseUnusedMarkers(this._getCurrentLinkId());
+
     if (this._activeBuffer.x !== cursorStartX || this._activeBuffer.y !== cursorStartY) {
       this._onCursorMove.fire();
     }
