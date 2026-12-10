@@ -123,6 +123,14 @@ export class CompositionHelper {
         // Continue composing if the keyCode is a modifier key
         return false;
       }
+      if (ev.keyCode === 252 || ev.key === 'Unidentified') {
+        // Continue composing for keys that cannot be produced by a physical keyboard. Speech
+        // input (eg. Windows voice typing) emits such a virtual key while the sentence is
+        // still being composed. Ending the composition here would send the partially
+        // recognized text to the shell and the final text would be sent again on
+        // compositionend, making the sentence appear twice.
+        return false;
+      }
       // Finish composition immediately. This is mainly here for the case where enter is
       // pressed and the handler needs to be triggered before the command is executed.
       this._finalizeComposition(false);
