@@ -182,9 +182,15 @@ describe('Win32InputMode', () => {
         assert.strictEqual(p!.vk, 0x0D);
         assert.ok(p!.cs & Win32ControlKeyState.SHIFT_PRESSED);
       }));
-      it('Ctrl+Break', () => test({ code: 'Pause', key: 'Pause', keyCode: 19, ctrlKey: true }, true, p => {
-        assert.strictEqual(p!.vk, 0x13);
-        assert.ok(p!.cs & Win32ControlKeyState.LEFT_CTRL_PRESSED);
+      it('Pause', () => test({ code: 'Pause', key: 'Pause', keyCode: 19 }, true, p => {
+        assert.deepStrictEqual([p!.vk, p!.sc, p!.uc], [0x13, 0x45, 0]);
+      }));
+      it('Ctrl+Break is sent as VK_CANCEL', () => test({ code: 'Pause', key: 'Cancel', keyCode: 3, ctrlKey: true }, true, p => {
+        assert.deepStrictEqual([p!.vk, p!.sc, p!.uc], [0x03, 0x46, 0x03]);
+        assert.strictEqual(p!.cs, Win32ControlKeyState.LEFT_CTRL_PRESSED | Win32ControlKeyState.ENHANCED_KEY);
+      }));
+      it('Ctrl+Break release', () => test({ code: 'Pause', key: 'Cancel', keyCode: 3, ctrlKey: true }, false, p => {
+        assert.deepStrictEqual([p!.vk, p!.sc, p!.uc, p!.kd, p!.cs], [0x03, 0x46, 0x03, 0, 264]);
       }));
       it('Ctrl+Alt+/', () => test({ code: 'Slash', key: '/', keyCode: 191, ctrlKey: true, altKey: true }, true, p => {
         assert.ok(p!.cs & Win32ControlKeyState.LEFT_CTRL_PRESSED);

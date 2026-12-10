@@ -174,9 +174,20 @@ export class Win32InputMode {
   };
 
   /**
+   * Whether the event is Ctrl+Pause, which Windows reports as VK_CANCEL (Ctrl+Break) on the
+   * extended scan code 0x46 rather than as VK_PAUSE.
+   */
+  private _isCtrlBreak(ev: IKeyboardEvent): boolean {
+    return ev.ctrlKey && ev.code === 'Pause';
+  }
+
+  /**
    * Get the Win32 virtual key code for a keyboard event.
    */
   private _getVirtualKeyCode(ev: IKeyboardEvent): number {
+    if (this._isCtrlBreak(ev)) {
+      return 0x03; // VK_CANCEL
+    }
     const vk = this._codeToVk[ev.code];
     if (vk !== undefined) {
       return vk;
@@ -190,6 +201,9 @@ export class Win32InputMode {
    * Returns 0 if unknown (scan codes vary by hardware).
    */
   private _getScanCode(ev: IKeyboardEvent): number {
+    if (this._isCtrlBreak(ev)) {
+      return 0x46;
+    }
     return this._codeToScancode[ev.code] || 0;
   }
 
@@ -201,6 +215,9 @@ export class Win32InputMode {
     // Handle special keys that produce control characters
     // Ctrl modifies some of these: Ctrl+Enter=LF, Ctrl+Backspace=DEL
     if (ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+      if (ev.code === 'Pause') {
+        return 0x03; // ETX (Ctrl+Break)
+      }
       if (ev.key === 'Enter') {
         return 0x0A; // Line feed (Ctrl+Enter)
       }
