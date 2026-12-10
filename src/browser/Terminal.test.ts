@@ -468,6 +468,38 @@ describe('Terminal', () => {
         (term as any)._keyUp(evKeyUp);
         assert.equal(term.buffer.ydisp, scrolledYDisp);
       });
+
+      it('should send matching win32 keydown and keyup records for Ctrl+Alt+key on Windows (#6387)', () => {
+        term.options.vtExtensions = { win32InputMode: true };
+        term.coreService.decPrivateModes.win32InputMode = true;
+        (term as any).textarea = { value: '', focus: () => { } };
+        const originalBrowser = term.browser;
+        term.browser = { ...originalBrowser, isWindows: true };
+        try {
+          const data: string[] = [];
+          term.onData(d => data.push(d));
+
+          const baseEvent = {
+            preventDefault: () => { },
+            stopPropagation: () => { },
+            getModifierState: () => false,
+            key: 'a',
+            code: 'KeyA',
+            keyCode: 65,
+            ctrlKey: true,
+            altKey: true
+          };
+
+          term.keyDown({ ...baseEvent, type: 'keydown' } as unknown as KeyboardEvent);
+          (term as any)._keyUp({ ...baseEvent, type: 'keyup' } as unknown as KeyboardEvent);
+
+          // Ctrl+Alt is AltGr on Windows, but in win32 input mode both the press and
+          // the release must still be reported or the application sees a dangling key-up.
+          assert.deepEqual(data, ['\x1b[65;30;97;1;10;1_', '\x1b[65;30;97;0;10;1_']);
+        } finally {
+          term.browser = originalBrowser;
+        }
+      });
     });
 
     describe('scroll() function', () => {
