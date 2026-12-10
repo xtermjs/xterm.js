@@ -83,6 +83,11 @@ describe('SerializeAddon', () => {
       assert.equal(serializeAddon.serialize(), '\u001b[32m> \u001b[0m');
     });
 
+    it('should erase the rest of the line created by the first scroll', async () => {
+      await writeP(terminal, 'a\r\n' + sgr('42') + '0123456789' + sgr('0') + '\r\nb');
+      assert.equal(serializeAddon.serialize(), 'a\r\n' + sgr('42') + '0123456789\r\n' + sgr('0') + 'b\u001b[9X');
+    });
+
     describe('ISerializeOptions.range', () => {
       it('should serialize the top line', async () => {
         await writeP(terminal, 'hello\r\nworld');

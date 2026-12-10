@@ -179,8 +179,9 @@ class StringSerializeHandler extends BaseSerializeHandler {
 
     // handle row separator
     if (!isLastRow) {
-      // Enable BCE
-      if (row - this._firstRow >= this._terminal.rows) {
+      // Enable BCE. The separator after the last screen row scrolls the replay, which fills the new
+      // line with the current background.
+      if (row - this._firstRow >= this._terminal.rows - 1) {
         this._buffer.getLine(this._cursorStyleRow)?.getCell(this._cursorStyleCol, this._backgroundCell);
       }
 
