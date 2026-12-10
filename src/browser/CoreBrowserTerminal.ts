@@ -891,7 +891,10 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
       this.selectAll();
     }
 
-    if (this._isThirdLevelShift(this.browser, event)) {
+    // Ctrl+Alt is AltGr on Windows, but win32 input mode must still report the
+    // keydown as a win32 record - the key-up is always reported, so skipping the
+    // press here would leave the application with a release and no press (#6387).
+    if (!this._keyboardService.useWin32InputMode && this._isThirdLevelShift(this.browser, event)) {
       return true;
     }
 
