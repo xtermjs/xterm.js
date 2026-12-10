@@ -482,10 +482,19 @@ export class TextureAtlas implements ITextureAtlas {
       domContainer.append(this._tmpCanvas);
     }
 
-    // Allow 1 cell width per character, with a minimum of 2 (CJK), plus some padding. This is used
-    // to draw the glyph to the canvas as well as to restrict the bounding box search to ensure
-    // giant ligatures (eg. =====>) don't impact overall performance.
-    const allowedWidth = Math.min(this._config.deviceCellWidth * Math.max(chars.length, 2) + TMP_CANVAS_GLYPH_PADDING * 2, this._config.deviceMaxTextureSize);
+    let chWidth: number;
+    if (typeof codeOrChars === 'number') {
+      chWidth = this._unicodeService.wcwidth(codeOrChars);
+    } else {
+      chWidth = this._unicodeService.getStringCellWidth(codeOrChars);
+    }
+
+    // Allow 1 cell width per character or the number of cells the characters take up if that's more
+    // (joined CJK), with a minimum of 2 (CJK), plus some padding. This is used to draw the glyph to
+    // the canvas as well as to restrict the bounding box search to ensure giant ligatures
+    // (eg. =====>) don't impact overall performance.
+    const maxGlyphWidth = this._config.deviceCellWidth * Math.max(chars.length, chWidth, 2);
+    const allowedWidth = Math.min(maxGlyphWidth + TMP_CANVAS_GLYPH_PADDING * 2, this._config.deviceMaxTextureSize);
     if (this._tmpCanvas.width < allowedWidth) {
       this._tmpCanvas.width = allowedWidth;
     }
@@ -549,6 +558,10 @@ export class TextureAtlas implements ITextureAtlas {
     // For powerline glyphs left/top padding is excluded (https://github.com/microsoft/vscode/issues/120129)
     const padding = restrictedPowerlineGlyph ? 0 : TMP_CANVAS_GLYPH_PADDING * 2;
 
+    // Cells are a whole number of device pixels but the font's advance may not be, so a long joined
+    // run can be wider than its cells. Squeeze it into them, otherwise its end would get cut off.
+    const maxTextWidth = chars.length > 1 ? maxGlyphWidth : this._config.deviceMaxTextureSize;
+
     // Draw custom characters if applicable
     let customGlyph = false;
     if (this._config.customGlyphs !== false) {
@@ -560,13 +573,6 @@ export class TextureAtlas implements ITextureAtlas {
     // background color. This should be disabled when the glyph contains multiple colors such as
     // underline colors to prevent important colors could get cleared.
     let enableClearThresholdCheck = !powerlineGlyph;
-
-    let chWidth: number;
-    if (typeof codeOrChars === 'number') {
-      chWidth = this._unicodeService.wcwidth(codeOrChars);
-    } else {
-      chWidth = this._unicodeService.getStringCellWidth(codeOrChars);
-    }
 
     // Draw underline
     if (underline) {
@@ -719,7 +725,7 @@ export class TextureAtlas implements ITextureAtlas {
             this._tmpCtx.clip(clipRegion);
             this._tmpCtx.lineWidth = this._config.devicePixelRatio * 3;
             this._tmpCtx.strokeStyle = backgroundColor.css;
-            this._tmpCtx.strokeText(chars, padding, padding + this._config.deviceCharHeight);
+            this._tmpCtx.strokeText(chars, padding, padding + this._config.deviceCharHeight, maxTextWidth);
             this._tmpCtx.restore();
           }
         }
@@ -740,7 +746,7 @@ export class TextureAtlas implements ITextureAtlas {
 
     // Draw the character
     if (!customGlyph) {
-      this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight);
+      this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight, maxTextWidth);
     }
 
     // If this character is underscore and beyond the cell bounds, shift it up until it is visible
