@@ -234,6 +234,43 @@ describe('CompositionHelper', () => {
       }, 0);
     });
 
+    it('Should not send the composition twice when a virtual key is pressed during composition', (done) => {
+      // Speech input (eg. Windows voice typing) emits a virtual key (keyCode 252 / key
+      // "Unidentified") while the sentence is still being composed. Such a key must not end
+      // the composition, otherwise the partially recognized text is sent to the shell and the
+      // re-organized sentence is sent again on compositionend - the sentence shows up twice.
+      compositionHelper.compositionstart();
+      compositionHelper.compositionupdate({ data: 'hello world' });
+      textarea.value = 'hello world';
+      setTimeout(() => { // wait for any textarea updates
+        assert.equal(compositionHelper.keydown({ keyCode: 252, key: 'Unidentified' } as any), false);
+        assert.equal(handledText, '');
+        // The IME re-organizes the sentence
+        compositionHelper.compositionupdate({ data: 'hello world!' });
+        textarea.value = 'hello world!';
+        setTimeout(() => { // wait for any textarea updates
+          compositionHelper.compositionend();
+          setTimeout(() => { // wait for any textarea updates
+            assert.equal(handledText, 'hello world!');
+            done();
+          }, 0);
+        }, 0);
+      }, 0);
+    });
+
+    it('Should finish the composition when a real key is pressed during composition', (done) => {
+      // Keys that a physical keyboard can produce (eg. enter) must still finish the
+      // composition right away, so the composed text is sent before the command is executed.
+      compositionHelper.compositionstart();
+      compositionHelper.compositionupdate({ data: 'a' });
+      textarea.value = 'a';
+      setTimeout(() => { // wait for any textarea updates
+        assert.equal(compositionHelper.keydown({ keyCode: 13, key: 'Enter' } as any), true);
+        assert.equal(handledText, 'a');
+        done();
+      }, 0);
+    });
+
     it('Should insert middle composition and subsequent input without appending existing trailing text', (done) => {
       textarea.value = '一二';
       // screenReaderMode keeps textarea content/selection for assistive technologies (eg. screen
