@@ -1424,6 +1424,37 @@ test.describe('Mouse Tracking Tests', () => {
       ]);
     });
   });
+
+  test.describe('forced selection', () => {
+    for (const modes of ['\x1b[?1000h', '\x1b[?1000l\x1b[?1000h']) {
+      test(`should survive ${JSON.stringify(modes)} during and after the drag`, async () => {
+        if (!noShift) {
+          test.skip();
+          return;
+        }
+        await resetMouseModes();
+        await ctx.proxy.write('\x1b[2J\x1b[Hsome text to select\x1b[?1000h');
+        // stay in the left half of the cell so the selection starts and ends on it
+        const moveToCellStart = async (col: number): Promise<void> => {
+          const [x, y] = await cellPos(col, 0);
+          await ctx.page.mouse.move(x - 1, y);
+        };
+        await moveToCellStart(0);
+        await ctx.page.keyboard.down('Shift');
+        await mouseDown('left');
+        await moveToCellStart(5);
+        await ctx.proxy.write(modes);
+        await moveToCellStart(9);
+        await mouseUp('left');
+        await ctx.page.keyboard.up('Shift');
+        await pollFor(ctx.page, () => ctx.proxy.getSelection(), 'some text');
+        await ctx.proxy.write(modes);
+        await pollFor(ctx.page, () => ctx.proxy.getSelection(), 'some text');
+        await ctx.proxy.clearSelection();
+      });
+    }
+  });
+
   /**
    * move tests with multiple buttons pressed:
    * currently not possible due to a limitation of the playwright mouse interface

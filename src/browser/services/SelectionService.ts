@@ -171,7 +171,6 @@ export class SelectionService extends Disposable implements ISelectionService {
    * are enabled.
    */
   public disable(): void {
-    this.clearSelection();
     this._enabled = false;
   }
 
