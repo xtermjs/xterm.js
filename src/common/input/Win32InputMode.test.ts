@@ -130,6 +130,24 @@ describe('Win32InputMode', () => {
       it('Ctrl+Alt+C does not produce control char', () => test({ code: 'KeyC', key: 'c', keyCode: 67, ctrlKey: true, altKey: true }, true, p => assert.strictEqual(p!.uc, 99)));
     });
 
+    describe('ctrl+non-letter control characters (#6386)', () => {
+      // Expected values are what conhost sends for the same key presses.
+      const cases: [string, EventOpts, string][] = [
+        ['Ctrl+1', { code: 'Digit1', key: '1', keyCode: 49, ctrlKey: true }, '\x1b[49;2;0;1;8;1_'],
+        ['Ctrl+[', { code: 'BracketLeft', key: '[', keyCode: 219, ctrlKey: true }, '\x1b[219;26;27;1;8;1_'],
+        ['Ctrl+\\', { code: 'Backslash', key: '\\', keyCode: 220, ctrlKey: true }, '\x1b[220;43;28;1;8;1_'],
+        ['Ctrl+Shift+2', { code: 'Digit2', key: '@', keyCode: 50, ctrlKey: true, shiftKey: true }, '\x1b[50;3;0;1;24;1_'],
+        ['Ctrl+Shift+6', { code: 'Digit6', key: '^', keyCode: 54, ctrlKey: true, shiftKey: true }, '\x1b[54;7;30;1;24;1_'],
+        ['Ctrl+Shift+-', { code: 'Minus', key: '_', keyCode: 189, ctrlKey: true, shiftKey: true }, '\x1b[189;12;31;1;24;1_'],
+        ['Ctrl+Shift+Enter', { code: 'Enter', key: 'Enter', keyCode: 13, ctrlKey: true, shiftKey: true }, '\x1b[13;28;0;1;24;1_'],
+        ['Ctrl+Tab', { code: 'Tab', key: 'Tab', keyCode: 9, ctrlKey: true }, '\x1b[9;15;0;1;8;1_'],
+        ['Ctrl+Shift+Space', { code: 'Space', key: ' ', keyCode: 32, ctrlKey: true, shiftKey: true }, '\x1b[32;57;0;1;24;1_']
+      ];
+      cases.forEach(([name, opts, expected]) => {
+        it(name, () => assert.strictEqual(win32.evaluateKeyboardEvent(ev(opts), true).key, expected));
+      });
+    });
+
     describe('scan codes', () => {
       it('letter A', () => test({ code: 'KeyA', key: 'a', keyCode: 65 }, true, p => assert.strictEqual(p!.sc, 0x1E)));
       it('Escape', () => test({ code: 'Escape', key: 'Escape', keyCode: 27 }, true, p => assert.strictEqual(p!.sc, 0x01)));

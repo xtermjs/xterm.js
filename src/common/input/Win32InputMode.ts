@@ -198,15 +198,38 @@ export class Win32InputMode {
    * Returns 0 for non-character keys.
    */
   private _getUnicodeChar(ev: IKeyboardEvent): number {
-    // Handle special keys that produce control characters
-    // Ctrl modifies some of these: Ctrl+Enter=LF, Ctrl+Backspace=DEL
-    if (ev.ctrlKey && !ev.altKey && !ev.metaKey) {
+    const isCtrl = ev.ctrlKey && !ev.altKey && !ev.metaKey;
+
+    // Ctrl+key produces the C0 control character a Windows console reports.
+    // Ctrl+Alt (AltGr) and Ctrl+Meta keep the typed character.
+    if (isCtrl) {
+      // Ctrl modifies some special keys: Ctrl+Enter=LF, Ctrl+Backspace=DEL
       if (ev.key === 'Enter') {
-        return 0x0A; // Line feed (Ctrl+Enter)
+        return ev.shiftKey ? 0 : 0x0A; // Line feed, none with Shift
       }
       if (ev.key === 'Backspace') {
-        return 0x7F; // DEL (Ctrl+Backspace)
+        return 0x7F; // DEL
       }
+      if (ev.key.length === 1) {
+        const codePoint = ev.key.codePointAt(0) || 0;
+        // Convert A-Z or a-z to control character (Ctrl+A = 0x01, Ctrl+C = 0x03, etc.)
+        if (codePoint >= 0x41 && codePoint <= 0x5A) { // A-Z
+          return codePoint - 0x40;
+        }
+        if (codePoint >= 0x61 && codePoint <= 0x7A) { // a-z
+          return codePoint - 0x60;
+        }
+        switch (codePoint) {
+          case 0x20: return ev.shiftKey ? 0 : 0x20; // Space stays a space unless shifted
+          case 0x5B: return 0x1B; // [ -> ESC
+          case 0x5C: return 0x1C; // \ -> FS
+          case 0x5D: return 0x1D; // ] -> GS
+          case 0x5E: return 0x1E; // ^ -> RS
+          case 0x5F: return 0x1F; // _ -> US
+        }
+      }
+      // Other keys (digits, Tab, ...) have no control character
+      return 0;
     }
 
     // Check for special keys that always produce control characters
@@ -217,20 +240,7 @@ export class Win32InputMode {
 
     // Only single-character keys produce unicode output
     if (ev.key.length === 1) {
-      const codePoint = ev.key.codePointAt(0) || 0;
-
-      // Handle Ctrl+letter combinations - these produce control characters (0x01-0x1A)
-      if (ev.ctrlKey && !ev.altKey && !ev.metaKey) {
-        // Convert A-Z or a-z to control character (Ctrl+A = 0x01, Ctrl+C = 0x03, etc.)
-        if (codePoint >= 0x41 && codePoint <= 0x5A) { // A-Z
-          return codePoint - 0x40;
-        }
-        if (codePoint >= 0x61 && codePoint <= 0x7A) { // a-z
-          return codePoint - 0x60;
-        }
-      }
-
-      return codePoint;
+      return ev.key.codePointAt(0) || 0;
     }
     return 0;
   }
