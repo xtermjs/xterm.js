@@ -14,16 +14,32 @@ interface IFontMetadata {
   blob: () => Promise<Blob>;
 }
 
+interface IFontAccessWindow {
+  queryLocalFonts?: () => Promise<IFontMetadata[]>;
+}
+
 interface IFontAccessNavigator {
   fonts: {
     query: () => Promise<IFontMetadata[]>;
   };
-  permissions: {
+  permissions?: {
     request?: (permission: { name: string }) => Promise<{state: string}>;
   };
 }
 
+function hasQueryLocalFonts(win: unknown): win is { queryLocalFonts: () => Promise<IFontMetadata[]> } {
+  return typeof win === 'object' && win !== null && typeof (win as IFontAccessWindow).queryLocalFonts === 'function';
+}
+
+function hasLegacyFontsQuery(nav: unknown): nav is IFontAccessNavigator {
+  return typeof nav === 'object' && nav !== null && typeof (nav as Partial<IFontAccessNavigator>).fonts?.query === 'function';
+}
+
 let fontsPromise: Promise<Record<string, IFontMetadata[]>> | undefined = undefined;
+
+export function resetFontsCache(): void {
+  fontsPromise = undefined;
+}
 
 /**
  * Loads the font ligature wrapper for the specified font family if it could be
@@ -33,10 +49,28 @@ let fontsPromise: Promise<Record<string, IFontMetadata[]>> | undefined = undefin
  */
 export default async function load(fontFamily: string, cacheSize: number): Promise<Font | undefined> {
   if (!fontsPromise) {
-    // Web environment that supports font access API
-    if (typeof navigator !== 'undefined' && 'fonts' in navigator) {
+    // Local Font Access API: https://wicg.github.io/local-font-access/
+    if (typeof window !== 'undefined' && hasQueryLocalFonts(window)) {
+      const fonts: Record<string, IFontMetadata[]> = {};
       try {
-        const status = await (navigator as unknown as IFontAccessNavigator).permissions.request?.({
+        const fontsIterator = await window.queryLocalFonts();
+        for (const metadata of fontsIterator) {
+          if (!fonts.hasOwnProperty(metadata.family)) {
+            fonts[metadata.family] = [];
+          }
+          fonts[metadata.family].push(metadata);
+        }
+        fontsPromise = Promise.resolve(fonts);
+      } catch (err: unknown) {
+        if (err instanceof Error) {
+          console.error(err.name, err.message);
+        }
+      }
+    }
+    // Legacy Font Access API proposal (navigator.fonts.query)
+    else if (typeof navigator !== 'undefined' && hasLegacyFontsQuery(navigator)) {
+      try {
+        const status = await navigator.permissions?.request?.({
           name: 'local-fonts'
         });
         if (status && status.state !== 'granted') {
@@ -52,25 +86,7 @@ export default async function load(fontFamily: string, cacheSize: number): Promi
       }
       const fonts: Record<string, IFontMetadata[]> = {};
       try {
-        const fontsIterator = await (navigator as unknown as IFontAccessNavigator).fonts.query();
-        for (const metadata of fontsIterator) {
-          if (!fonts.hasOwnProperty(metadata.family)) {
-            fonts[metadata.family] = [];
-          }
-          fonts[metadata.family].push(metadata);
-        }
-        fontsPromise = Promise.resolve(fonts);
-      } catch (err: unknown) {
-        if (err instanceof Error) {
-          console.error(err.name, err.message);
-        }
-      }
-    }
-    // Latest proposal https://bugs.chromium.org/p/chromium/issues/detail?id=1312603
-    else if (typeof window !== 'undefined' && 'queryLocalFonts' in window) {
-      const fonts: Record<string, IFontMetadata[]> = {};
-      try {
-        const fontsIterator = await (window as any).queryLocalFonts();
+        const fontsIterator = await navigator.fonts.query();
         for (const metadata of fontsIterator) {
           if (!fonts.hasOwnProperty(metadata.family)) {
             fonts[metadata.family] = [];
