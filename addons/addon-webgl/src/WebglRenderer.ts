@@ -4,7 +4,7 @@
  */
 
 import { ITerminal } from 'browser/Types';
-import { CellColorResolver } from './CellColorResolver';
+import { CellColorResolver, getCellBackgroundRgba } from './CellColorResolver';
 import { acquireTextureAtlas, removeTerminalFromCache, retireTerminalAtlas } from './CharAtlasCache';
 import { CursorBlinkStateManager } from './CursorBlinkStateManager';
 import { observeDevicePixelDimensions } from './DevicePixelObserver';
@@ -26,7 +26,7 @@ import { IRenderLayer } from './renderLayer/Types';
 import { Emitter, EventUtils } from 'common/Event';
 import { addDisposableListener } from 'browser/Dom';
 import { combinedDisposable, Disposable, MutableDisposable, toDisposable } from 'common/Lifecycle';
-import { createRenderDimensions } from 'browser/renderer/shared/RendererUtils';
+import { createRenderDimensions, getInverseCursorColor } from 'browser/renderer/shared/RendererUtils';
 
 const enum Constants {
   MERGE_RETRY_LIMIT = 32
@@ -546,12 +546,15 @@ export class WebglRenderer extends Disposable implements IRenderer {
 
         // Override colors for cursor cell
         if (isCursorVisible && row === cursorY) {
+          const colors = this._themeService.colors;
           if (x === cursorX) {
+            const { fg, bg } = this._cellColorResolver.result;
             this._model.cursor = {
               x: cursorX,
               y: viewportRelativeCursorY,
               width: cell.getWidth(),
               style: this._coreBrowserService.isFocused ? cursorStyle : terminal.options.cursorInactiveStyle,
+              color: cell.isInverse() ? getInverseCursorColor(colors, getCellBackgroundRgba(fg, bg, colors)) : colors.cursor,
               cursorWidth: terminal.options.cursorWidth,
               dpr: this._devicePixelRatio
             };
@@ -563,10 +566,12 @@ export class WebglRenderer extends Disposable implements IRenderer {
               (this._coreBrowserService.isFocused === false &&
               terminal.options.cursorInactiveStyle === 'block'))
           ) {
+            const cursorColor = this._model.cursor?.color ?? colors.cursor;
+            const cursorAccent = cursorColor === colors.cursor ? colors.cursorAccent : colors.cursor;
             this._cellColorResolver.result.fg =
-              Attributes.CM_RGB | (this._themeService.colors.cursorAccent.rgba >> 8 & Attributes.RGB_MASK);
+              Attributes.CM_RGB | (cursorAccent.rgba >> 8 & Attributes.RGB_MASK);
             this._cellColorResolver.result.bg =
-              Attributes.CM_RGB | (this._themeService.colors.cursor.rgba >> 8 & Attributes.RGB_MASK);
+              Attributes.CM_RGB | (cursorColor.rgba >> 8 & Attributes.RGB_MASK);
           }
         }
 

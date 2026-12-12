@@ -12,7 +12,7 @@ import { ICoreService, IDecorationService, IOptionsService } from '../../../comm
 import { channels, color } from '../../../common/Color';
 import { ICharacterJoinerService, ICoreBrowserService, IThemeService } from '../../services/Services';
 import { JoinedCellData } from '../../services/CharacterJoinerService';
-import { treatGlyphAsBackgroundColor } from '../shared/RendererUtils';
+import { getInverseCursorColor, treatGlyphAsBackgroundColor } from '../shared/RendererUtils';
 import { AttributeData } from '../../../common/buffer/AttributeData';
 import { WidthCache } from './WidthCache';
 import { IColorContrastCache } from '../../Types';
@@ -27,6 +27,8 @@ export const enum RowCss {
   STRIKETHROUGH_CLASS = 'xterm-strikethrough',
   BLINK_HIDDEN_CLASS = 'xterm-blink-hidden',
   CURSOR_CLASS = 'xterm-cursor',
+  CURSOR_COLOR_VAR = '--xterm-cursor-color',
+  CURSOR_ACCENT_VAR = '--xterm-cursor-accent',
   CURSOR_BLINK_CLASS = 'xterm-cursor-blink',
   CURSOR_STYLE_BLOCK_CLASS = 'xterm-cursor-block',
   CURSOR_STYLE_OUTLINE_CLASS = 'xterm-cursor-outline',
@@ -427,6 +429,14 @@ export class DomRendererRowFactory {
       if (!bgOverride) {
         if (cell.isDim()) {
           bgOverride = color.multiplyOpacity(resolvedBg, 0.5);
+        }
+      }
+
+      if (isInverse && isCursorCell && !this._coreService.isCursorHidden && this._coreService.isCursorInitialized) {
+        const cursorColor = getInverseCursorColor(colors, (bgOverride ?? resolvedBg).rgba);
+        if (cursorColor !== colors.cursor) {
+          charElement.style.setProperty(RowCss.CURSOR_COLOR_VAR, cursorColor.css);
+          charElement.style.setProperty(RowCss.CURSOR_ACCENT_VAR, colors.cursor.css);
         }
       }
 

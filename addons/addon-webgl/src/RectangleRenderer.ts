@@ -6,7 +6,7 @@
 import { IRenderDimensions } from 'browser/renderer/shared/Types';
 import { IThemeService } from 'browser/services/Services';
 import { ReadonlyColorSet } from 'browser/Types';
-import { Attributes, FgFlags } from 'common/buffer/Constants';
+import { FgFlags } from 'common/buffer/Constants';
 import { Disposable, toDisposable } from 'common/Lifecycle';
 import { IColor } from 'common/Types';
 import { Terminal } from '@xterm/xterm';
@@ -14,6 +14,7 @@ import { RenderModelConstants } from './RenderModel';
 import { IRenderModel, IWebGL2RenderingContext, IWebGLVertexArrayObject } from './Types';
 import { createProgram, expandFloat32Array, PROJECTION_MATRIX } from './WebglUtils';
 import { throwIfFalsy } from 'browser/renderer/shared/RendererUtils';
+import { getCellBackgroundRgba } from './CellColorResolver';
 import type { ILogService } from 'common/services/Services';
 
 const enum VertexAttribLocations {
@@ -255,6 +256,7 @@ export class RectangleRenderer extends Disposable {
 
     let offset: number;
     let rectangleCount = 0;
+    const cursorColor = cursor.color === this._themeService.colors.cursor ? this._cursorFloat : this._colorToFloat32Array(cursor.color);
 
     if (cursor.style === 'bar' || cursor.style === 'outline') {
       // Left edge
@@ -266,7 +268,7 @@ export class RectangleRenderer extends Disposable {
         cursor.y * this._dimensions.device.cell.height,
         cursor.style === 'bar' ? cursor.dpr * cursor.cursorWidth : cursor.dpr,
         this._dimensions.device.cell.height,
-        this._cursorFloat
+        cursorColor
       );
     }
     if (cursor.style === 'underline' || cursor.style === 'outline') {
@@ -279,7 +281,7 @@ export class RectangleRenderer extends Disposable {
         (cursor.y + 1) * this._dimensions.device.cell.height - cursor.dpr,
         cursor.width * this._dimensions.device.cell.width,
         cursor.dpr,
-        this._cursorFloat
+        cursorColor
       );
     }
     if (cursor.style === 'outline') {
@@ -292,7 +294,7 @@ export class RectangleRenderer extends Disposable {
         cursor.y * this._dimensions.device.cell.height,
         cursor.width * this._dimensions.device.cell.width,
         cursor.dpr,
-        this._cursorFloat
+        cursorColor
       );
       // Right edge
       offset = rectangleCount++ * INDICES_PER_RECTANGLE;
@@ -303,7 +305,7 @@ export class RectangleRenderer extends Disposable {
         cursor.y * this._dimensions.device.cell.height,
         cursor.dpr,
         this._dimensions.device.cell.height,
-        this._cursorFloat
+        cursorColor
       );
     }
 
@@ -311,33 +313,7 @@ export class RectangleRenderer extends Disposable {
   }
 
   private _updateRectangle(vertices: Vertices, offset: number, fg: number, bg: number, startX: number, endX: number, y: number): void {
-    if (fg & FgFlags.INVERSE) {
-      switch (fg & Attributes.CM_MASK) {
-        case Attributes.CM_P16:
-        case Attributes.CM_P256:
-          $rgba = this._themeService.colors.ansi[fg & Attributes.PCOLOR_MASK].rgba;
-          break;
-        case Attributes.CM_RGB:
-          $rgba = (fg & Attributes.RGB_MASK) << 8;
-          break;
-        case Attributes.CM_DEFAULT:
-        default:
-          $rgba = this._themeService.colors.foreground.rgba;
-      }
-    } else {
-      switch (bg & Attributes.CM_MASK) {
-        case Attributes.CM_P16:
-        case Attributes.CM_P256:
-          $rgba = this._themeService.colors.ansi[bg & Attributes.PCOLOR_MASK].rgba;
-          break;
-        case Attributes.CM_RGB:
-          $rgba = (bg & Attributes.RGB_MASK) << 8;
-          break;
-        case Attributes.CM_DEFAULT:
-        default:
-          $rgba = this._themeService.colors.background.rgba;
-      }
-    }
+    $rgba = getCellBackgroundRgba(fg, bg, this._themeService.colors);
 
     if (vertices.attributes.length < offset + INDICES_PER_RECTANGLE) {
       // +1 for the viewport-clear rectangle at offset 0.
