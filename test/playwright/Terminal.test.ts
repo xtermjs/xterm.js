@@ -785,6 +785,30 @@ test.describe('API Integration Tests', () => {
     await pollFor(ctx.page, `window.term.dimensions.css.cell.width > 0`, true);
   });
 
+  test('open reattaches a detached terminal to a new container', async () => {
+    await openTerminal(ctx);
+    await ctx.proxy.write('before');
+    const attached = await ctx.page.evaluate(`(() => {
+      const terminal = window.term;
+      const element = terminal.element;
+      const oldParent = element.parentElement;
+      const newParent = oldParent.cloneNode(false);
+      oldParent.after(newParent);
+      terminal.open(newParent);
+      const keptOriginalParent = element.parentElement === oldParent;
+      oldParent.remove();
+      terminal.open(newParent);
+      return {
+        keptOriginalParent,
+        reusedElement: terminal.element === element,
+        attachedToNewParent: element.parentElement === newParent
+      };
+    })()`);
+    deepStrictEqual(attached, { keptOriginalParent: true, reusedElement: true, attachedToNewParent: true });
+    await ctx.proxy.write(' and after');
+    await pollFor(ctx.page, `document.querySelector('#terminal-container .xterm-rows').textContent.trim()`, 'before and after');
+  });
+
   test.describe('registerDecoration', () => {
     test.describe('bufferDecorations', () => {
       test('should register decorations and render them when terminal open is called', async () => {
