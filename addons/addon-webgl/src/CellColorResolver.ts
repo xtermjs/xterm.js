@@ -18,6 +18,20 @@ let $isSelected = false;
 let $colors: ReadonlyColorSet | undefined;
 let $variantOffset = 0;
 
+export function getCellBackgroundRgba(fg: number, bg: number, colors: ReadonlyColorSet): number {
+  const inverse = !!(fg & FgFlags.INVERSE);
+  const attribute = inverse ? fg : bg;
+  switch (attribute & Attributes.CM_MASK) {
+    case Attributes.CM_P16:
+    case Attributes.CM_P256:
+      return colors.ansi[attribute & Attributes.PCOLOR_MASK].rgba;
+    case Attributes.CM_RGB:
+      return ((attribute & Attributes.RGB_MASK) << 8 | 0xFF) >>> 0;
+    default:
+      return (inverse ? colors.foreground : colors.background).rgba;
+  }
+}
+
 export class CellColorResolver {
   /**
    * The shared result of the {@link resolve} call. This is only safe to use immediately after as

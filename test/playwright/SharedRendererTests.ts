@@ -1238,6 +1238,27 @@ export function injectSharedRendererTests(ctx: ISharedRendererTestContext): void
       await ctx.value.proxy.selectAll();
       await pollFor(ctx.value.page, () => getCellColor(ctx.value, 1, 1), [0, 0, 255, 255]);
     });
+    test('#2064: a cursor stays visible on inverse video when the colors match', async () => {
+      const theme: ITheme = {
+        foreground: '#2050A0',
+        cursor: '#2050A0',
+        cursorAccent: '#C04020'
+      };
+      await ctx.value.page.evaluate(`window.term.options.theme = ${JSON.stringify(theme)};`);
+      await ctx.value.proxy.write('\x1b[7m  \x1b[0m\r');
+      await ctx.value.proxy.focus();
+      await pollFor(ctx.value.page, () => getCellColor(ctx.value, 1, 1), [192, 64, 32, 255]);
+      await pollFor(ctx.value.page, () => getCellColor(ctx.value, 2, 1), [32, 80, 160, 255]);
+
+      await ctx.value.page.evaluate(`window.term.options.cursorStyle = 'bar';`);
+      try {
+        frameDetails = undefined;
+        await pollFor(ctx.value.page, () => getCellColor(ctx.value, 1, 1, CellColorPosition.FIRST), [192, 64, 32, 255]);
+        await pollFor(ctx.value.page, () => getCellColor(ctx.value, 1, 1), [32, 80, 160, 255]);
+      } finally {
+        await ctx.value.page.evaluate(`window.term.options.cursorStyle = 'block';`);
+      }
+    });
     test('#4799: cursor should be in the correct position', async () => {
       const theme: ITheme = {
         cursor: '#0000FF'

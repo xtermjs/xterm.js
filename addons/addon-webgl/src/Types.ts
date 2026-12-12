@@ -6,7 +6,7 @@
 import { FontWeight } from '@xterm/xterm';
 import { IColorSet } from 'browser/Types';
 import { ISelectionRenderModel } from 'browser/renderer/shared/Types';
-import { CursorInactiveStyle, CursorStyle, type IDisposable } from 'common/Types';
+import { CursorInactiveStyle, CursorStyle, type IColor, type IDisposable } from 'common/Types';
 import type { IEvent } from 'common/Event';
 
 export interface IRenderModel {
@@ -21,6 +21,7 @@ export interface ICursorRenderModel {
   y: number;
   width: number;
   style: CursorStyle | CursorInactiveStyle;
+  color: IColor;
   cursorWidth: number;
   dpr: number;
 }

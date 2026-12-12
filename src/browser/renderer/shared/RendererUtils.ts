@@ -4,6 +4,19 @@
  */
 
 import { IDimensions, IRenderDimensions } from './Types';
+import { ReadonlyColorSet } from '../../Types';
+import { IColor } from '../../../common/Types';
+import { color } from '../../../common/Color';
+
+export function getInverseCursorColor(colors: ReadonlyColorSet, backgroundRgba: number): IColor {
+  if (colors.cursor.rgba !== backgroundRgba) {
+    return colors.cursor;
+  }
+  // The cursor accent can distinguish the cursor from an inverse cell with the same background.
+  return colors.cursorAccent.rgba === backgroundRgba
+    ? color.ensureContrastRatio(colors.cursor, colors.cursorAccent, 3) ?? colors.cursorAccent
+    : colors.cursorAccent;
+}
 
 export function throwIfFalsy<T>(value: T | undefined | null): T {
   if (!value) {

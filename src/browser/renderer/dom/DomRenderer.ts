@@ -219,6 +219,8 @@ export class DomRenderer extends Disposable implements IRenderer {
       ` visibility: hidden;` +
       `}`;
     // Blink animation
+    const cursorColor = `var(${RowCss.CURSOR_COLOR_VAR}, ${colors.cursor.css})`;
+    const cursorAccent = `var(${RowCss.CURSOR_ACCENT_VAR}, ${colors.cursorAccent.css})`;
     const blinkAnimationUnderlineId = `blink_underline_${this._terminalClass}`;
     const blinkAnimationBarId = `blink_bar_${this._terminalClass}`;
     const blinkAnimationBlockId = `blink_block_${this._terminalClass}`;
@@ -237,12 +239,12 @@ export class DomRenderer extends Disposable implements IRenderer {
     styles +=
       `@keyframes ${blinkAnimationBlockId} {` +
       ` 0% {` +
-      `  background-color: ${colors.cursor.css};` +
-      `  color: ${colors.cursorAccent.css};` +
+      `  background-color: ${cursorColor};` +
+      `  color: ${cursorAccent};` +
       ` }` +
       ` 50% {` +
       `  background-color: inherit;` +
-      `  color: ${colors.cursor.css};` +
+      `  color: ${cursorColor};` +
       ` }` +
       `}`;
     // Cursor
@@ -264,22 +266,22 @@ export class DomRenderer extends Disposable implements IRenderer {
       // however it's very hard to fix this issue and retain the blink animation without the use of
       // !important. So this edge case fails when cursor blink is on.
       `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_BLOCK_CLASS} {` +
-      ` background-color: ${colors.cursor.css};` +
-      ` color: ${colors.cursorAccent.css};` +
+      ` background-color: ${cursorColor};` +
+      ` color: ${cursorAccent};` +
       `}` +
       `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_BLOCK_CLASS}:not(.${RowCss.CURSOR_BLINK_CLASS}) {` +
-      ` background-color: ${colors.cursor.css} !important;` +
-      ` color: ${colors.cursorAccent.css} !important;` +
+      ` background-color: ${cursorColor} !important;` +
+      ` color: ${cursorAccent} !important;` +
       `}` +
       `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_OUTLINE_CLASS} {` +
-      ` outline: 1px solid ${colors.cursor.css};` +
+      ` outline: 1px solid ${cursorColor};` +
       ` outline-offset: -1px;` +
       `}` +
       `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_BAR_CLASS} {` +
-      ` box-shadow: ${this._optionsService.rawOptions.cursorWidth}px 0 0 ${colors.cursor.css} inset;` +
+      ` box-shadow: ${this._optionsService.rawOptions.cursorWidth}px 0 0 ${cursorColor} inset;` +
       `}` +
       `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_UNDERLINE_CLASS} {` +
-      ` border-bottom: 1px ${colors.cursor.css};` +
+      ` border-bottom: 1px ${cursorColor};` +
       ` border-bottom-style: solid;` +
       ` height: calc(100% - 1px);` +
       `}`;
