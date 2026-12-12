@@ -769,6 +769,18 @@ test.describe('API Integration Tests', () => {
     strictEqual(await ctx.page.evaluate(`window.term._core._store._isDisposed`), true);
   });
 
+  test('scrolls output written before open', async () => {
+    await ctx.page.evaluate(`
+      window.term.dispose();
+      window.term = new Terminal({ rows: 5 });
+      new Promise(resolve => window.term.write('line\\r\\n'.repeat(10), resolve))
+    `);
+    await ctx.page.evaluate(`window.term.open(document.querySelector('#terminal-container'))`);
+    await pollFor(ctx.page, `document.querySelector('.xterm-vertical .xterm-slider').offsetHeight > 0`, true);
+    await ctx.page.evaluate(`window.term.scrollLines(-1)`);
+    await pollFor(ctx.page, `window.term.buffer.active.viewportY`, 5);
+  });
+
   test('render when visible after hidden', async () => {
     await openTerminal(ctx);
     await ctx.page.evaluate(`
