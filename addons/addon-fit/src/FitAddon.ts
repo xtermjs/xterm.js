@@ -74,8 +74,14 @@ export class FitAddon implements ITerminalAddon, IFitApi {
       : (this._terminal.options.scrollbar?.width ?? ViewportConstants.DEFAULT_SCROLL_BAR_WIDTH));
 
     const parentElementStyle = _getComputedStyle(this._terminal.element.parentElement);
-    const parentElementHeight = Math.max(0, parseInt(parentElementStyle.getPropertyValue('height'), 10) || 0);
-    const parentElementWidth = Math.max(0, parseInt(parentElementStyle.getPropertyValue('width'), 10) || 0);
+    let parentElementHeight = Math.max(0, parseFloat(parentElementStyle.height) || 0);
+    let parentElementWidth = Math.max(0, parseFloat(parentElementStyle.width) || 0);
+    if (parentElementStyle.boxSizing === 'border-box') {
+      parentElementHeight -= (parseFloat(parentElementStyle.paddingTop) || 0) + (parseFloat(parentElementStyle.paddingBottom) || 0)
+        + (parseFloat(parentElementStyle.borderTopWidth) || 0) + (parseFloat(parentElementStyle.borderBottomWidth) || 0);
+      parentElementWidth -= (parseFloat(parentElementStyle.paddingLeft) || 0) + (parseFloat(parentElementStyle.paddingRight) || 0)
+        + (parseFloat(parentElementStyle.borderLeftWidth) || 0) + (parseFloat(parentElementStyle.borderRightWidth) || 0);
+    }
     const elementStyle = _getComputedStyle(this._terminal.element);
     const elementPadding = {
       top: parseInt(elementStyle.getPropertyValue('padding-top'), 10) || 0,
