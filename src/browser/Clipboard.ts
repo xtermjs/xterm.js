@@ -11,7 +11,15 @@ import { ICoreService, IOptionsService } from '../common/services/Services';
  * @param text The pasted text that needs processing before inserting into the terminal
  */
 export function prepareTextForTerminal(text: string): string {
-  return text.replace(/\r?\n/g, '\r');
+  return text
+    .replace(/\r?\n/g, '\r')
+    // Replace Ctrl+C, Ctrl+Z and Ctrl+\ with their visible representations
+    // (U+2403, U+241A and U+241C) so a paste cannot interrupt, suspend or
+    // quit the program reading it. This applies whether or not bracketed
+    // paste is on, as the tty acts on these characters either way.
+    .replace(/\x03/g, '\u2403')
+    .replace(/\x1a/g, '\u241a')
+    .replace(/\x1c/g, '\u241c');
 }
 
 /**
