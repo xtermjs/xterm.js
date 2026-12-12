@@ -64,6 +64,33 @@ test.describe('FitAddon', () => {
       ok(dimensions.rows < 29);
     });
 
+    test('uses the content area of a border-box container', async () => {
+      await setDimensions();
+      const { contentBox, borderBox }: {
+        contentBox?: { cols: number, rows: number };
+        borderBox?: { cols: number, rows: number };
+      } = await ctx.page.evaluate(`(() => {
+        const { style } = document.querySelector('#terminal-container');
+        const previousStyle = style.cssText;
+        try {
+          style.boxSizing = 'content-box';
+          style.padding = '8px 24px 12px 16px';
+          style.borderStyle = 'solid';
+          style.borderWidth = '2px 5px 4px 3px';
+          const contentBox = window.fit.proposeDimensions();
+
+          style.boxSizing = 'border-box';
+          style.width = '848px';
+          style.height = '476px';
+          return { contentBox, borderBox: window.fit.proposeDimensions() };
+        } finally {
+          style.cssText = previousStyle;
+        }
+      })()`);
+      ok(contentBox);
+      deepEqual(borderBox, contentBox);
+    });
+
     test('small', async function(): Promise<any> {
       await setDimensions(1, 1);
       deepEqual(await ctx.page.evaluate(`window.fit.proposeDimensions()`), {
