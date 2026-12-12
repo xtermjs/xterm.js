@@ -446,6 +446,12 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
     // If the terminal is already opened
     if (this.element?.ownerDocument.defaultView && this._coreBrowserService) {
+      // A host can replace its container after detaching the original one.
+      if (!this.element.isConnected && parent.isConnected && this.element.ownerDocument === parent.ownerDocument) {
+        parent.appendChild(this.element);
+        this._charSizeService?.measure();
+        this.refresh(0, this.rows - 1);
+      }
       // Adjust the window if needed
       if (this.element.ownerDocument.defaultView !== this._coreBrowserService.window) {
         this._coreBrowserService.window = this.element.ownerDocument.defaultView;
