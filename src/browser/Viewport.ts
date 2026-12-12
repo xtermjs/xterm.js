@@ -118,6 +118,8 @@ export class Viewport extends Disposable {
 
     this._register(this._scrollableElement.onScroll(e => this._handleScroll(e)));
 
+    // Output written before open() may already have filled the scrollback buffer.
+    this.queueSync();
   }
 
   public scrollLines(disp: number): void {
