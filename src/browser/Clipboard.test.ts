@@ -21,6 +21,13 @@ describe('evaluatePastedTextProcessing', () => {
     assert.equal(processedText.unix, 'foo\rbar\r');
     assert.equal(processedText.windows, 'foo\rbar\r');
   });
+  it('should replace Ctrl+C, Ctrl+Z and Ctrl+\\ in pasted text', () => {
+    const preparedText = Clipboard.prepareTextForTerminal('a\x03b\x1ac\x1cd');
+
+    assert.equal(preparedText, 'a\u2403b\u241ac\u241cd');
+    assert.equal(Clipboard.bracketTextForPaste(preparedText, false), 'a\u2403b\u241ac\u241cd');
+    assert.equal(Clipboard.bracketTextForPaste(preparedText, true), '\x1b[200~a\u2403b\u241ac\u241cd\x1b[201~');
+  });
   it('should bracket pasted text in bracketedPasteMode', () => {
     const pastedText = 'foo bar';
     const unbracketedText = Clipboard.bracketTextForPaste(pastedText, false);
