@@ -103,6 +103,9 @@ export class GlyphRenderer extends Disposable {
   private _lastSeenPageLayoutVersion: number = -1;
   private _pageOverflowWarned: boolean = false;
   private _activeBuffer: number = 0;
+  private _firstDirtyRow = 0;
+  private _lastDirtyRow = 0;
+  private _uploadedLength = 0;
   private readonly _vertices: IVertices = {
     count: 0,
     attributes: new Float32Array(0),
@@ -230,6 +233,11 @@ export class GlyphRenderer extends Disposable {
     return false;
   }
 
+  public markRowsDirty(start: number, end: number): void {
+    this._firstDirtyRow = Math.min(this._firstDirtyRow, start);
+    this._lastDirtyRow = Math.max(this._lastDirtyRow, end);
+  }
+
   public updateCell(x: number, y: number, code: number, bg: number, fg: number, ext: number, chars: string, width: number, lastBg: number): void {
     // Since this function is called for every cell (`rows*cols`), it must be very optimized. It
     // should not instantiate any variables unless a new glyph is drawn to the cache where the
@@ -308,6 +316,9 @@ export class GlyphRenderer extends Disposable {
     const terminal = this._terminal;
     const newCount = terminal.cols * terminal.rows * Constants.INDICES_PER_CELL;
 
+    this._firstDirtyRow = 0;
+    this._lastDirtyRow = terminal.rows - 1;
+
     // Clear vertices
     if (this._vertices.count !== newCount) {
       this._vertices.attributes = new Float32Array(newCount);
@@ -351,28 +362,7 @@ export class GlyphRenderer extends Disposable {
     gl.useProgram(this._program);
     gl.bindVertexArray(this._vertexArrayObject);
 
-    // Alternate buffers each frame as the active buffer gets locked while it's in use by the GPU
-    this._activeBuffer = (this._activeBuffer + 1) % 2;
-    const activeBuffer = this._vertices.attributesBuffers[this._activeBuffer];
-
-    // Copy data for each cell of each line up to its line length (the last non-whitespace cell)
-    // from the attributes buffer into activeBuffer, which is the one that gets bound to the GPU.
-    // The reasons for this are as follows:
-    // - So the active buffer can be alternated so we don't get blocked on rendering finishing
-    // - To copy either the normal attributes buffer or the selection attributes buffer when there
-    //   is a selection
-    // - So we don't send vertices for all the line-ending whitespace to the GPU
-    let bufferLength = 0;
-    for (let y = 0; y < renderModel.lineLengths.length; y++) {
-      const si = y * this._terminal.cols * Constants.INDICES_PER_CELL;
-      const sub = this._vertices.attributes.subarray(si, si + renderModel.lineLengths[y] * Constants.INDICES_PER_CELL);
-      activeBuffer.set(sub, bufferLength);
-      bufferLength += sub.length;
-    }
-
-    // Bind the attributes buffer
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._attributesBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, activeBuffer.subarray(0, bufferLength), gl.STREAM_DRAW);
+    this._uploadVertices(renderModel.lineLengths);
 
     // Bind the atlas page texture if they have changed. AtlasPage.version is globally
     // monotonic, so a page object swap at the same index (which happens after a page merge)
@@ -390,7 +380,52 @@ export class GlyphRenderer extends Disposable {
     }
 
     // Draw the viewport
-    gl.drawElementsInstanced(gl.TRIANGLE_STRIP, 4, gl.UNSIGNED_BYTE, 0, bufferLength / Constants.INDICES_PER_CELL);
+    gl.drawElementsInstanced(gl.TRIANGLE_STRIP, 4, gl.UNSIGNED_BYTE, 0, this._uploadedLength / Constants.INDICES_PER_CELL);
+  }
+
+  private _uploadVertices(lineLengths: Uint32Array): void {
+    if (this._lastDirtyRow < 0) {
+      return;
+    }
+    let first = this._firstDirtyRow;
+    let last = this._lastDirtyRow;
+    let length = 0;
+    let offset = 0;
+    for (let y = 0; y < lineLengths.length; y++) {
+      if (y === first) {
+        offset = length;
+      }
+      length += lineLengths[y] * Constants.INDICES_PER_CELL;
+    }
+
+    // A changed length means we must resize the buffer and repack all rows.
+    if (length !== this._uploadedLength) {
+      first = 0;
+      last = lineLengths.length - 1;
+      offset = 0;
+    }
+
+    // Keep alternating staging buffers and omit trailing empty cells, as in a full upload.
+    this._activeBuffer = (this._activeBuffer + 1) % 2;
+    const activeBuffer = this._vertices.attributesBuffers[this._activeBuffer];
+    let count = 0;
+    for (let y = first; y <= last; y++) {
+      const start = y * this._terminal.cols * Constants.INDICES_PER_CELL;
+      const row = this._vertices.attributes.subarray(start, start + lineLengths[y] * Constants.INDICES_PER_CELL);
+      activeBuffer.set(row, count);
+      count += row.length;
+    }
+
+    const gl = this._gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._attributesBuffer);
+    if (count === length) {
+      gl.bufferData(gl.ARRAY_BUFFER, activeBuffer.subarray(0, count), gl.STREAM_DRAW);
+    } else if (count > 0) {
+      gl.bufferSubData(gl.ARRAY_BUFFER, offset * Float32Array.BYTES_PER_ELEMENT, activeBuffer.subarray(0, count));
+    }
+    this._uploadedLength = length;
+    this._firstDirtyRow = lineLengths.length;
+    this._lastDirtyRow = -1;
   }
 
   public setAtlas(atlas: ITextureAtlas): void {

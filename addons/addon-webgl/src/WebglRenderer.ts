@@ -463,22 +463,26 @@ export class WebglRenderer extends Disposable implements IRenderer {
       !this._coreService.isCursorHidden &&
       (!this._cursorBlinkStateManager.value || this._cursorBlinkStateManager.value.isCursorVisible);
     this._model.cursor = undefined;
-    let modelUpdated = false;
+    let firstChangedRow = end + 1;
+    let lastChangedRow = -1;
 
     for (y = start; y <= end; y++) {
       row = y + terminal.buffer.ydisp;
       const bufferLine = terminal.buffer.lines.get(row);
       if (!bufferLine) {
+        firstChangedRow = Math.min(firstChangedRow, y);
+        lastChangedRow = y;
         this._model.lineLengths[y] = 0;
         for (x = 0; x < terminal.cols; x++) {
           j = ((y * terminal.cols) + x) * RenderModelConstants.INDICIES_PER_CELL;
-          modelUpdated = true;
           this._nullModelCell(x, y, j, 0, 0, 0);
         }
         this._setRowBlinkState(y, false);
         continue;
       }
       line = bufferLine;
+      let rowUpdated = false;
+      const oldLength = this._model.lineLengths[y];
       let rowHasBlinkingCells = false;
       this._model.lineLengths[y] = 0;
       isCursorRow = cursorY === row;
@@ -586,7 +590,7 @@ export class WebglRenderer extends Disposable implements IRenderer {
           continue;
         }
 
-        modelUpdated = true;
+        rowUpdated = true;
 
         // Flag combined chars with a bit mask so they're easily identifiable
         if (chars.length > 1) {
@@ -616,9 +620,14 @@ export class WebglRenderer extends Disposable implements IRenderer {
           x--; // Go back to the previous update cell for next iteration
         }
       }
+      if (rowUpdated || this._model.lineLengths[y] !== oldLength) {
+        firstChangedRow = Math.min(firstChangedRow, y);
+        lastChangedRow = y;
+      }
       this._setRowBlinkState(y, rowHasBlinkingCells);
     }
-    if (modelUpdated) {
+    if (lastChangedRow !== -1) {
+      this._glyphRenderer.value!.markRowsDirty(firstChangedRow, lastChangedRow);
       this._rectangleRenderer.value!.updateBackgrounds(this._model);
     }
     this._rectangleRenderer.value!.updateCursor(this._model);
