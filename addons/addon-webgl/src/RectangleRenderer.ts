@@ -166,7 +166,13 @@ export class RectangleRenderer extends Disposable {
 
     // Bind attributes buffer and draw
     gl.bindBuffer(gl.ARRAY_BUFFER, this._attributesBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, vertices.attributes, gl.DYNAMIC_DRAW);
+    if (!vertices.count) {
+      // Drop the previous storage even when there is no visible cursor.
+      gl.bufferData(gl.ARRAY_BUFFER, 0, gl.DYNAMIC_DRAW);
+      return;
+    }
+    // The array keeps its peak capacity after a screen full of colored cells.
+    gl.bufferData(gl.ARRAY_BUFFER, vertices.attributes.subarray(0, vertices.count * INDICES_PER_RECTANGLE), gl.DYNAMIC_DRAW);
     gl.drawElementsInstanced(this._gl.TRIANGLE_STRIP, 4, gl.UNSIGNED_BYTE, 0, vertices.count);
   }
 
