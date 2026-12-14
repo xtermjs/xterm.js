@@ -56,6 +56,8 @@ export function expandFloat32Array(source: Float32Array, max: number): Float32Ar
 export class GLTexture {
   public texture: WebGLTexture;
   public version: number;
+  public pageGeneration = -1;
+  public uploadedGlyphs = 0;
 
   constructor(texture: WebGLTexture) {
     this.texture = texture;

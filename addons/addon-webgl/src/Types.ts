@@ -56,8 +56,15 @@ export interface ICharAtlasConfig {
   colors: IColorSet;
 }
 
+export interface ITextureAtlasPage {
+  readonly canvas: HTMLCanvasElement;
+  readonly version: number;
+  readonly generation: number;
+  readonly glyphs: ReadonlyArray<IRasterizedGlyph>;
+}
+
 export interface ITextureAtlas extends IDisposable {
-  readonly pages: { canvas: HTMLCanvasElement, version: number }[];
+  readonly pages: ITextureAtlasPage[];
 
   onAddTextureAtlasCanvas: IEvent<HTMLCanvasElement>;
   onRemoveTextureAtlasCanvas: IEvent<HTMLCanvasElement>;
