@@ -42,7 +42,8 @@ const enum Constants {
    * is enforced to ensure uploading the texture still finishes in a reasonable amount of time. A
    * 4096 squared image takes up 16MB of GPU memory.
    */
-  FORCED_MAX_TEXTURE_SIZE = 4096
+  FORCED_MAX_TEXTURE_SIZE = 4096,
+  INITIAL_OVERFLOW_HEIGHT = 128
 }
 
 interface ICharAtlasActiveRow {
@@ -164,7 +165,7 @@ export class TextureAtlas implements ITextureAtlas {
       // Find the set of the largest 4 images, below the maximum size, with the highest
       // percentages used
       const pagesBySize = this._pages.filter(e => {
-        return e.glyphs.length > 0 && e.canvas.width * 2 <= (TextureAtlas.maxTextureSize || Constants.FORCED_MAX_TEXTURE_SIZE);
+        return e !== this._overflowSizePage && e.glyphs.length > 0 && e.canvas.width * 2 <= (TextureAtlas.maxTextureSize || Constants.FORCED_MAX_TEXTURE_SIZE);
       }).sort((a, b) => {
         if (b.canvas.width !== a.canvas.width) {
           return b.canvas.width - a.canvas.width;
@@ -227,7 +228,7 @@ export class TextureAtlas implements ITextureAtlas {
 
   private _mergePages(mergingPages: AtlasPage[], mergedPageIndex: number): AtlasPage {
     const mergedSize = mergingPages[0].canvas.width * 2;
-    const mergedPage = new AtlasPage(this._document, mergedSize, mergingPages);
+    const mergedPage = new AtlasPage(this._document, mergedSize, mergedSize, mergingPages);
     for (const [i, p] of mergingPages.entries()) {
       const xOffset = i * p.canvas.width % mergedSize;
       const yOffset = Math.floor(i / 2) * p.canvas.height;
@@ -262,6 +263,56 @@ export class TextureAtlas implements ITextureAtlas {
       }
       adjustingPage.version = ++AtlasPage.nextVersion;
     }
+  }
+
+  private _getOverflowPage(width: number, height: number): AtlasPage {
+    const limit = this._config.deviceMaxTextureSize;
+    let page = this._overflowSizePage;
+    if (page) {
+      const row = page.currentRow;
+      if (row.x + width >= limit) {
+        row.x = 0;
+        row.y += row.height;
+        row.height = 0;
+      }
+      if (row.y + height <= page.canvas.height) {
+        return page;
+      }
+      if (row.y + height > limit) {
+        this._evictAllPages();
+        page = undefined;
+      }
+    } else if (TextureAtlas.maxAtlasPages && this._pages.length >= TextureAtlas.maxAtlasPages) {
+      this._evictAllPages();
+    }
+
+    // A single joined run would otherwise allocate a 1 GiB RGBA page on a 16K device.
+    const bottom = (page?.currentRow.y ?? 0) + height;
+    let nextHeight = page?.canvas.height ?? Constants.INITIAL_OVERFLOW_HEIGHT;
+    while (nextHeight < bottom) {
+      nextHeight *= 2;
+    }
+    const next = new AtlasPage(this._document, limit, Math.min(limit, nextHeight));
+    if (page) {
+      // Preserve texel positions. Only the normalized vertical coordinates change.
+      next.ctx.drawImage(page.canvas, 0, 0);
+      next.currentRow = page.currentRow;
+      for (const glyph of page.glyphs) {
+        glyph.texturePositionClipSpace.y = glyph.texturePosition.y / next.canvas.height;
+        glyph.sizeClipSpace.y = glyph.size.y / next.canvas.height;
+        next.addGlyph(glyph);
+      }
+      this._pages[this._pages.indexOf(page)] = next;
+      this._onRemoveTextureAtlasCanvas.fire(page.canvas);
+      page.canvas.remove();
+      page.canvas.width = 0;
+    } else {
+      this._pages.push(next);
+    }
+    this._overflowSizePage = next;
+    this._pageLayoutVersion++;
+    this._onAddTextureAtlasCanvas.fire(next.canvas);
+    return next;
   }
 
   private _evictAllPages(): void {
@@ -801,6 +852,12 @@ export class TextureAtlas implements ITextureAtlas {
     let activePage: AtlasPage;
     let activeRow: ICharAtlasActiveRow;
     while (true) {
+      if (rasterizedGlyph.size.x > this._textureSize) {
+        activePage = this._getOverflowPage(rasterizedGlyph.size.x, rasterizedGlyph.size.y);
+        activeRow = activePage.currentRow;
+        break;
+      }
+
       // If there are no active pages (the last smallest 4 were merged), create a new one
       if (this._activePages.length === 0) {
         const newPage = this._createNewPage();
@@ -833,31 +890,6 @@ export class TextureAtlas implements ITextureAtlas {
             activeRow = row;
           }
         }
-      }
-
-      // Create a new page for oversized glyphs as they come up
-      if (rasterizedGlyph.size.x > this._textureSize) {
-        if (!this._overflowSizePage) {
-          // Make room for the oversized page without exceeding texture capacity.
-          if (TextureAtlas.maxAtlasPages && this._pages.length >= TextureAtlas.maxAtlasPages) {
-            this._evictAllPages();
-          }
-          this._overflowSizePage = new AtlasPage(this._document, this._config.deviceMaxTextureSize);
-          this.pages.push(this._overflowSizePage);
-
-          // Invalidate renderer models so all texture pages are refreshed.
-          this._pageLayoutVersion++;
-          this._onAddTextureAtlasCanvas.fire(this._overflowSizePage.canvas);
-        }
-        activePage = this._overflowSizePage;
-        activeRow = this._overflowSizePage.currentRow;
-        // Move to next row if necessary
-        if (activeRow.x + rasterizedGlyph.size.x >= activePage.canvas.width) {
-          activeRow.x = 0;
-          activeRow.y += activeRow.height;
-          activeRow.height = 0;
-        }
-        break;
       }
 
       // Create a new page if too much vertical space would be wasted or there is not enough room
@@ -1104,10 +1136,11 @@ class AtlasPage {
 
   constructor(
     document: Document,
-    size: number,
+    width: number,
+    height = width,
     sourcePages?: AtlasPage[]
   ) {
-    this.canvas = createCanvas(document, size, size);
+    this.canvas = createCanvas(document, width, height);
     // The canvas needs alpha because we use clearColor to convert the background color to alpha.
     // It might also contain some characters with transparent backgrounds if allowTransparency is
     // set.

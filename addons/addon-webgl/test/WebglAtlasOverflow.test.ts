@@ -23,6 +23,7 @@ interface ITestAtlasPage {
 }
 
 interface ITestTextureAtlas {
+  _config: { deviceMaxTextureSize: number };
   constructor: ITestTextureAtlasConstructor;
   pages: ITestAtlasPage[];
   pageLayoutVersion: number;
@@ -396,6 +397,42 @@ test.describe('atlas page overflow (#6038)', () => {
     } finally {
       ctx.page.off('pageerror', onError);
       await restoreAtlasLimits(ctx, limits).catch(() => {});
+      await ctx.page.close();
+    }
+  });
+
+  test('growing the oversized page preserves earlier joined glyphs', async ({ browser }) => {
+    const ctx = await createTestContext(browser);
+    try {
+      await openTerminal(ctx, { cols: 120, rows: 24, fontSize: 14 });
+      await loadWebglStrict(ctx);
+      await ctx.page.evaluate(() => {
+        const w = window as unknown as ITestWindow;
+        // Make two joined runs too wide to share a row.
+        w.addon!._renderer!._charAtlas!._config.deviceMaxTextureSize = 1024;
+        w.term.registerCharacterJoiner(text => text.startsWith('WW') ? [[0, text.length]] : []);
+      });
+      const height = () => ctx.page.evaluate(() => {
+        const w = window as unknown as ITestWindow;
+        return w.addon!._renderer!._charAtlas!._overflowSizePage!.canvas.height;
+      });
+      const run = 'W'.repeat(96);
+      const sample = [1, 16, 32, 64];
+      // Registering a joiner queues its own render. Wait for a refresh after parsing the write.
+      await ctx.proxy.write(run);
+      await refreshAndWaitForRender(ctx, 'term');
+      const before = await height();
+      expect(before).toBeLessThan(1024);
+      const reference = await captureRowSignatures(ctx, TERM_SELECTOR, 120, 1, sample, 'joined-before-growth');
+
+      await ctx.proxy.write(Array.from({ length: 20 }, (_, i) => `\r\n${run}${i}`).join(''));
+      await refreshAndWaitForRender(ctx, 'term');
+      expect(await height()).toBeGreaterThan(before);
+      const after = await captureRowSignatures(ctx, TERM_SELECTOR, 120, 1, sample, 'joined-after-growth');
+      for (let i = 0; i < sample.length; i++) {
+        expectSignatureMatches(after[i], reference[i], `joined glyph changed at column ${sample[i]}`);
+      }
+    } finally {
       await ctx.page.close();
     }
   });
