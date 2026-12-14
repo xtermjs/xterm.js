@@ -418,12 +418,15 @@ test.describe('atlas page overflow (#6038)', () => {
       });
       const run = 'W'.repeat(96);
       const sample = [1, 16, 32, 64];
-      await writeAndWaitForRender(ctx, run);
+      // Registering a joiner queues its own render. Wait for a refresh after parsing the write.
+      await ctx.proxy.write(run);
+      await refreshAndWaitForRender(ctx, 'term');
       const before = await height();
       expect(before).toBeLessThan(1024);
       const reference = await captureRowSignatures(ctx, TERM_SELECTOR, 120, 1, sample, 'joined-before-growth');
 
-      await writeAndWaitForRender(ctx, Array.from({ length: 20 }, (_, i) => `\r\n${run}${i}`).join(''));
+      await ctx.proxy.write(Array.from({ length: 20 }, (_, i) => `\r\n${run}${i}`).join(''));
+      await refreshAndWaitForRender(ctx, 'term');
       expect(await height()).toBeGreaterThan(before);
       const after = await captureRowSignatures(ctx, TERM_SELECTOR, 120, 1, sample, 'joined-after-growth');
       for (let i = 0; i < sample.length; i++) {
