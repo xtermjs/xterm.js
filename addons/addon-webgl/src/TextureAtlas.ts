@@ -527,12 +527,14 @@ export class TextureAtlas implements ITextureAtlas {
 
     // draw the background
     const backgroundColor = this._getBackgroundColor(bgColorMode, bgColor, inverse, dim);
-    // Use a 'copy' composite operation to clear any existing glyph out of _tmpCtxWithAlpha,
-    // regardless of transparency in backgroundColor
-    this._tmpCtx.globalCompositeOperation = 'copy';
-    this._tmpCtx.fillStyle = backgroundColor.css;
-    this._tmpCtx.fillRect(0, 0, this._tmpCanvas.width, this._tmpCanvas.height);
-    this._tmpCtx.globalCompositeOperation = 'source-over';
+    // The scratch canvas keeps the widest run. Include the bounds scan's right padding.
+    const rasterWidth = Math.min(this._tmpCanvas.width, allowedWidth + TMP_CANVAS_GLYPH_PADDING * 2);
+    if (this._config.allowTransparency) {
+      this._tmpCtx.clearRect(0, 0, rasterWidth, this._tmpCanvas.height);
+    } else {
+      this._tmpCtx.fillStyle = backgroundColor.css;
+      this._tmpCtx.fillRect(0, 0, rasterWidth, this._tmpCanvas.height);
+    }
 
     // draw the foreground/glyph
     const fontWeight = bold ? this._config.fontWeightBold : this._config.fontWeight;
@@ -751,7 +753,7 @@ export class TextureAtlas implements ITextureAtlas {
         for (let offset = 1; offset <= 5; offset++) {
           this._tmpCtx.save();
           this._tmpCtx.fillStyle = backgroundColor.css;
-          this._tmpCtx.fillRect(0, 0, this._tmpCanvas.width, this._tmpCanvas.height);
+          this._tmpCtx.fillRect(0, 0, rasterWidth, this._tmpCanvas.height);
           this._tmpCtx.restore();
           this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight - offset);
           isBeyondCellBounds = clearColor(this._tmpCtx.getImageData(padding, padding, this._config.deviceCellWidth, this._config.deviceCellHeight), backgroundColor, foregroundColor, enableClearThresholdCheck);
@@ -776,11 +778,7 @@ export class TextureAtlas implements ITextureAtlas {
 
     this._tmpCtx.restore();
 
-    // clear the background from the character to avoid issues with drawing over the previous
-    // character if it extends past it's bounds
-    const imageData = this._tmpCtx.getImageData(
-      0, 0, this._tmpCanvas.width, this._tmpCanvas.height
-    );
+    const imageData = this._tmpCtx.getImageData(0, 0, rasterWidth, this._tmpCanvas.height);
 
     // Clear out the background color and determine if the glyph is empty.
     let isEmpty: boolean;
@@ -983,10 +981,11 @@ export class TextureAtlas implements ITextureAtlas {
     boundingBox.top = 0;
     const height = restrictedGlyph ? this._config.deviceCellHeight : this._tmpCanvas.height;
     const width = restrictedGlyph ? this._config.deviceCellWidth : allowedWidth;
+    const stride = imageData.width * 4;
     let found = false;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.top = y;
           found = true;
@@ -1001,7 +1000,7 @@ export class TextureAtlas implements ITextureAtlas {
     found = false;
     for (let x = 0; x < padding + width; x++) {
       for (let y = 0; y < height; y++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.left = x;
           found = true;
@@ -1016,7 +1015,7 @@ export class TextureAtlas implements ITextureAtlas {
     found = false;
     for (let x = padding + width - 1; x >= padding; x--) {
       for (let y = 0; y < height; y++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.right = x;
           found = true;
@@ -1031,7 +1030,7 @@ export class TextureAtlas implements ITextureAtlas {
     found = false;
     for (let y = height - 1; y >= 0; y--) {
       for (let x = 0; x < width; x++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.bottom = y;
           found = true;
