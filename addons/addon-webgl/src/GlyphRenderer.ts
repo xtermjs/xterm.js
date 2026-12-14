@@ -7,7 +7,7 @@ import { IRenderDimensions } from 'browser/renderer/shared/Types';
 import { NULL_CELL_CODE } from 'common/buffer/Constants';
 import { Disposable, toDisposable } from 'common/Lifecycle';
 import { Terminal } from '@xterm/xterm';
-import { IRenderModel, IWebGL2RenderingContext, IWebGLVertexArrayObject, type IRasterizedGlyph, type ITextureAtlas } from './Types';
+import { IRenderModel, IWebGL2RenderingContext, IWebGLVertexArrayObject, type IRasterizedGlyph, type ITextureAtlas, type ITextureAtlasPage } from './Types';
 import { createProgram, GLTexture, PROJECTION_MATRIX } from './WebglUtils';
 import type { ILogService, IOptionsService } from 'common/services/Services';
 import { allowRescaling, throwIfFalsy } from 'browser/renderer/shared/RendererUtils';
@@ -406,14 +406,54 @@ export class GlyphRenderer extends Disposable {
   }
 
   private _bindAtlasPageTexture(gl: IWebGL2RenderingContext, atlas: ITextureAtlas, i: number): void {
+    const page = atlas.pages[i];
+    const texture = this._atlasTextures[i];
     gl.activeTexture(gl.TEXTURE0 + i);
-    gl.bindTexture(gl.TEXTURE_2D, this._atlasTextures[i].texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas.pages[i].canvas);
-    this._atlasTextures[i].version = atlas.pages[i].version;
+    gl.bindTexture(gl.TEXTURE_2D, texture.texture);
+    if (!this._tryUploadNewGlyphs(gl as WebGL2RenderingContext, page, texture)) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, page.canvas);
+    }
+    texture.version = page.version;
+    texture.pageGeneration = page.generation;
+    texture.uploadedGlyphs = page.glyphs.length;
+  }
+
+  private _tryUploadNewGlyphs(gl: WebGL2RenderingContext, page: ITextureAtlasPage, texture: GLTexture): boolean {
+    // Each renderer can lag behind the shared atlas by a different number of glyphs.
+    if (texture.version === -1 || texture.pageGeneration !== page.generation || texture.uploadedGlyphs >= page.glyphs.length) {
+      return false;
+    }
+
+    const { width, height } = page.canvas;
+    let left = width;
+    let top = height;
+    let right = 0;
+    let bottom = 0;
+    for (let i = texture.uploadedGlyphs; i < page.glyphs.length; i++) {
+      const { texturePosition, size } = page.glyphs[i];
+      left = Math.min(left, texturePosition.x);
+      top = Math.min(top, texturePosition.y);
+      right = Math.max(right, texturePosition.x + size.x);
+      bottom = Math.max(bottom, texturePosition.y + size.y);
+    }
+    // putImageData clips at the canvas edge, but WebGL rejects out-of-bounds subimages.
+    if (left < 0 || top < 0 || right > width || bottom > height || right <= left || bottom <= top) {
+      return false;
+    }
+
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, left);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, top);
+    try {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, left, top, right - left, bottom - top, gl.RGBA, gl.UNSIGNED_BYTE, page.canvas);
+    } finally {
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    }
+    return true;
   }
 
   public setDimensions(dimensions: IRenderDimensions): void {

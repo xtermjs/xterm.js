@@ -63,7 +63,7 @@ export class TextureAtlas implements ITextureAtlas {
 
   // The texture that the atlas is drawn to
   private _pages: AtlasPage[] = [];
-  public get pages(): { canvas: HTMLCanvasElement, version: number }[] { return this._pages; }
+  public get pages(): AtlasPage[] { return this._pages; }
 
   // The set of atlas pages that can be written to
   private _activePages: AtlasPage[] = [];
@@ -1084,6 +1084,8 @@ class AtlasPage {
    */
   public static nextVersion: number = 0;
   public version = ++AtlasPage.nextVersion;
+  // Glyphs are only appended within a generation. Clearing the same canvas starts a new one.
+  public generation = this.version;
 
   // Texture atlas current positioning data. The texture packing strategy used is to fill from
   // left-to-right and top-to-bottom. When the glyph being written is less than half of the current
@@ -1145,6 +1147,7 @@ class AtlasPage {
     this.currentRow.height = 0;
     this.fixedRows.length = 0;
     this.version = ++AtlasPage.nextVersion;
+    this.generation = this.version;
   }
 }
 
