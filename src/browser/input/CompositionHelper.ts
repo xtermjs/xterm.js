@@ -52,6 +52,8 @@ export class CompositionHelper {
    */
   private _textareaChangeTimer?: number;
 
+  private readonly _compositionText: HTMLElement;
+
   constructor(
     private readonly _textarea: HTMLTextAreaElement,
     private readonly _compositionView: HTMLElement,
@@ -65,6 +67,8 @@ export class CompositionHelper {
     this._compositionPosition = { start: 0, end: 0 };
     this._compositionSuffix = '';
     this._dataAlreadySent = '';
+    this._compositionText = this._compositionView.ownerDocument.createElement('span');
+    this._compositionView.appendChild(this._compositionText);
   }
 
   /**
@@ -79,7 +83,7 @@ export class CompositionHelper {
     this._compositionPosition.start = Math.min(start, end);
     this._compositionPosition.end = Math.max(start, end);
     this._compositionSuffix = this._textarea.value.substring(this._compositionPosition.end);
-    this._compositionView.textContent = '';
+    this._compositionText.textContent = '';
     this._dataAlreadySent = '';
     this._compositionView.classList.add('active');
   }
@@ -89,9 +93,7 @@ export class CompositionHelper {
    * @param ev The event.
    */
   public compositionupdate(ev: Pick<CompositionEvent, 'data'>): void {
-    // Mark text as LTR, direction=rtl is used in CSS so the end of the text is followed for long
-    // compositions
-    this._compositionView.textContent = `\u200E${ev.data}\u200E`;
+    this._compositionText.textContent = ev.data;
     this.updateCompositionElements();
     setTimeout(() => {
       const end = this._textarea.selectionEnd ?? this._textarea.value.length;
@@ -237,8 +239,7 @@ export class CompositionHelper {
   }
 
   /**
-   * Positions the composition view on top of the cursor and the textarea just below it (so the
-   * IME helper dialog is positioned correctly).
+   * Positions the composition view and anchors the IME dialog at the cursor.
    * @param dontRecurse Whether to use setTimeout to recursively trigger another update, this is
    *   necessary as the IME events across browsers are not consistently triggered.
    */
@@ -249,32 +250,29 @@ export class CompositionHelper {
 
     if (this._bufferService.buffer.isCursorInViewport) {
       const cursorX = Math.min(this._bufferService.buffer.x, this._bufferService.cols - 1);
+      const { canvas, cell } = this._renderService.dimensions.css;
+      const cursorTop = this._bufferService.buffer.y * cell.height;
+      const cursorLeft = cursorX * cell.width;
 
-      const cellHeight = this._renderService.dimensions.css.cell.height;
-      const cursorTop = this._bufferService.buffer.y * this._renderService.dimensions.css.cell.height;
-      const cursorLeft = cursorX * this._renderService.dimensions.css.cell.width;
+      const viewStyle = this._compositionView.style;
+      viewStyle.width = canvas.width + 'px';
+      viewStyle.maxHeight = canvas.height + 'px';
+      viewStyle.lineHeight = cell.height + 'px';
+      viewStyle.fontFamily = this._optionsService.rawOptions.fontFamily;
+      viewStyle.fontSize = this._optionsService.rawOptions.fontSize + 'px';
+      viewStyle.setProperty('--composition-offset', cursorLeft + 'px');
+      if (this._compositionView.scrollHeight > canvas.height) {
+        viewStyle.setProperty('--composition-offset', '0px');
+        this._compositionView.scrollTop = this._compositionView.scrollHeight;
+      }
+      viewStyle.top = Math.min(cursorTop, canvas.height - this._compositionView.offsetHeight) + 'px';
 
-      this._compositionView.style.left = cursorLeft + 'px';
-      this._compositionView.style.top = cursorTop + 'px';
-      this._compositionView.style.height = cellHeight + 'px';
-      this._compositionView.style.lineHeight = cellHeight + 'px';
-      this._compositionView.style.fontFamily = this._optionsService.rawOptions.fontFamily;
-      this._compositionView.style.fontSize = this._optionsService.rawOptions.fontSize + 'px';
-      // Limit the composition view width to the space between the cursor and
-      // the terminal's right edge, preventing it from overflowing the terminal.
-      const maxWidth = this._bufferService.cols * this._renderService.dimensions.css.cell.width - cursorLeft;
-      this._compositionView.style.maxWidth = maxWidth + 'px';
-      this._compositionView.style.overflow = 'hidden';
-      this._compositionView.style.direction = 'rtl';
-      // Sync the textarea to the exact position of the composition view so the IME knows where the
-      // text is.
-      const compositionViewBounds = this._compositionView.getBoundingClientRect();
       this._textarea.style.left = cursorLeft + 'px';
       this._textarea.style.top = cursorTop + 'px';
       // Ensure the text area is at least 1x1, otherwise certain IMEs may break
-      this._textarea.style.width = Math.max(compositionViewBounds.width, 1) + 'px';
-      this._textarea.style.height = Math.max(compositionViewBounds.height, 1) + 'px';
-      this._textarea.style.lineHeight = compositionViewBounds.height + 'px';
+      this._textarea.style.width = Math.max(Math.min(this._compositionText.offsetWidth, canvas.width - cursorLeft), 1) + 'px';
+      this._textarea.style.height = Math.max(cell.height, 1) + 'px';
+      this._textarea.style.lineHeight = cell.height + 'px';
     }
 
     if (!dontRecurse) {
