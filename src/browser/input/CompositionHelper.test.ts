@@ -4,31 +4,19 @@
  */
 
 import { assert } from 'chai';
+import jsdom = require('jsdom');
 import { CompositionHelper } from './CompositionHelper';
 import { MockRenderService } from '../TestUtils.test';
 import { MockCoreService, MockBufferService, MockOptionsService } from '../../common/TestUtils.test';
 
 describe('CompositionHelper', () => {
+  const document = new jsdom.JSDOM().window.document;
   let compositionHelper: CompositionHelper;
-  let compositionView: HTMLElement;
   let textarea: HTMLTextAreaElement;
   let handledText: string;
 
   beforeEach(() => {
-    compositionView = {
-      classList: {
-        add: () => {},
-        remove: () => {}
-      },
-      getBoundingClientRect: () => {
-        return { width: 0 };
-      },
-      style: {
-        left: 0,
-        top: 0
-      },
-      textContent: ''
-    } as any;
+    const compositionView = document.createElement('div');
     textarea = {
       value: '',
       style: {

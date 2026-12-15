@@ -300,6 +300,63 @@ test.describe('API Integration Tests', () => {
     });
   });
 
+  test.describe('Composition', () => {
+    for (const [name, row, col, rows] of [
+      ['at the start of a row', 1, 1, 4],
+      ['partway through a row', 1, 9, 4],
+      ['at the bottom-right corner', 4, 12, 4],
+      ['in a single-row terminal and keeps the end visible', 1, 1, 1]
+    ] as const) {
+      test(`wraps Japanese preedit ${name}`, async () => {
+        const cols = 12;
+        await openTerminal(ctx, { cols, rows, lineHeight: 1.3 });
+        await ctx.proxy.write(`\x1b[${row};${col}H`);
+        const data = 'にほんごにゅうりょくをかくにん';
+        const committed: string[] = [];
+        ctx.proxy.onData(text => committed.push(text));
+
+        const textarea = ctx.page.locator('.xterm-helper-textarea');
+        const { startsAtCursor, ...layout } = await textarea.evaluate((element, { data, row, col, rows, cols }) => {
+          element.dispatchEvent(new CompositionEvent('compositionstart'));
+          element.dispatchEvent(new CompositionEvent('compositionupdate', { data }));
+
+          const view = element.parentElement!.querySelector('.composition-view')!;
+          const range = document.createRange();
+          range.selectNodeContents(view);
+          const lines = range.getClientRects();
+          const lastLine = lines[lines.length - 1];
+          const textBounds = rows === 1 ? lastLine : range.getBoundingClientRect();
+          const screen = view.closest('.xterm-screen')!.getBoundingClientRect();
+          const anchor = element.getBoundingClientRect();
+          const cursorLeft = screen.left + (col - 1) * screen.width / cols;
+          const cursorTop = screen.top + (row - 1) * screen.height / rows;
+          const contains = (outer: DOMRect, inner: DOMRect): boolean =>
+            inner.left >= outer.left - 1 && inner.right <= outer.right + 1 &&
+            inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+          return {
+            wraps: lines[0].top < lastLine.top,
+            visible: view.textContent!.includes(data) &&
+              contains(view.getBoundingClientRect(), textBounds) && contains(screen, textBounds),
+            anchorAtCursor: contains(screen, anchor) &&
+              Math.abs(anchor.left - cursorLeft) <= 1 && Math.abs(anchor.top - cursorTop) <= 1,
+            startsAtCursor: Math.abs(lines[0].left - cursorLeft) <= 1 && lines[0].top < anchor.bottom
+          };
+        }, { data, row, col, rows, cols });
+        deepStrictEqual(layout, { wraps: true, visible: true, anchorAtCursor: true });
+        if (row === 1 && rows > 1) {
+          strictEqual(startsAtCursor, true);
+        }
+        deepStrictEqual(committed, []);
+
+        await textarea.evaluate((element, data) => {
+          (element as HTMLTextAreaElement).value = data;
+          element.dispatchEvent(new CompositionEvent('compositionend', { data }));
+        }, data);
+        await pollFor(ctx.page, () => committed, [data]);
+      });
+    }
+  });
+
   test.describe('Events', () => {
     test('onCursorMove', async () => {
       await openTerminal(ctx);

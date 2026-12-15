@@ -78,12 +78,26 @@
 
 .xterm .composition-view {
     /* TODO: Composition position got messed up somewhere */
-    background: #000;
     color: #FFF;
     display: none;
     position: absolute;
-    white-space: nowrap;
+    left: 0;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    pointer-events: none;
+    white-space: pre-wrap;
     z-index: 1;
+}
+
+.xterm .composition-view::before {
+    content: '';
+    float: left;
+    width: var(--composition-offset);
+    height: 1lh;
+}
+
+.xterm .composition-view > span {
+    background: #000;
 }
 
 .xterm .composition-view.active {
