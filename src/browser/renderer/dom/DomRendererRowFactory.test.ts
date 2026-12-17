@@ -319,7 +319,7 @@ describe('DomRendererRowFactory', () => {
         lineData.setCell(0, cell);
         const spans = rowFactory.createRow(lineData, 0, false, undefined, undefined, 0, false, true, 5, widthCache, -1, -1);
         assert.equal(extractHtml(spans),
-          '<span style="background-color:#040506;color:#010203;">a</span>'
+          '<span style="background-color: rgb(4, 5, 6); color: rgb(1, 2, 3);">a</span>'
         );
       });
 
@@ -330,7 +330,7 @@ describe('DomRendererRowFactory', () => {
         lineData.setCell(0, cell);
         const spans = rowFactory.createRow(lineData, 0, false, undefined, undefined, 0, false, true, 5, widthCache, -1, -1);
         assert.equal(extractHtml(spans),
-          '<span style="background-color:#010203;color:#040506;">a</span>'
+          '<span style="background-color: rgb(1, 2, 3); color: rgb(4, 5, 6);">a</span>'
         );
       });
     });
@@ -342,7 +342,7 @@ describe('DomRendererRowFactory', () => {
         rowFactory.handleSelectionChanged([1, 0], [2, 0], false);
         const spans = rowFactory.createRow(lineData, 0, false, undefined, undefined, 0, false, true, 5, widthCache, -1, -1);
         assert.equal(extractHtml(spans),
-          '<span>a</span><span style="background-color:#ff0000;" class="xterm-decoration-top">b</span>'
+          '<span>a</span><span style="background-color: rgb(255, 0, 0);" class="xterm-decoration-top">b</span>'
         );
       });
       it('should force whitespace cells to be rendered above the background', () => {
@@ -350,7 +350,7 @@ describe('DomRendererRowFactory', () => {
         rowFactory.handleSelectionChanged([0, 0], [2, 0], false);
         const spans = rowFactory.createRow(lineData, 0, false, undefined, undefined, 0, false, true, 5, widthCache, -1, -1);
         assert.equal(extractHtml(spans),
-          '<span style="background-color:#ff0000;" class="xterm-decoration-top"> a</span>'
+          '<span style="background-color: rgb(255, 0, 0);" class="xterm-decoration-top"> a</span>'
         );
       });
     });

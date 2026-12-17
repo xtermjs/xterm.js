@@ -290,3 +290,902 @@
 .xterm .xterm-scrollable-element > .xterm-shadow.xterm-shadow-top.xterm-shadow-left {
 	box-shadow: var(--vscode-scrollbar-shadow, #000) 6px 0 6px -6px inset;
 }
+
+/*
+ * Scrollbar slider and DOM renderer rules. The terminal sets the theme and font
+ * values as custom properties on its .xterm element instead of injecting a
+ * <style> element, which a style-src 'self' Content-Security-Policy blocks.
+ */
+
+.xterm .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider {
+    background: var(--xterm-scrollbar-slider-background);
+}
+.xterm .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider:hover {
+    background: var(--xterm-scrollbar-slider-hover-background);
+}
+.xterm .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider.xterm-active {
+    background: var(--xterm-scrollbar-slider-active-background);
+}
+
+.xterm .xterm-rows span {
+    display: inline-block; /* TODO: find workaround for inline-block (creates ~20% render penalty) */
+    height: 100%;
+    vertical-align: top;
+}
+
+.xterm .xterm-rows {
+    /* Disabling pointer events circumvents a browser behavior that prevents `click` events from
+     * being delivered if the target element is replaced during the click. This happened due to
+     * refresh() being called during the mousedown handler to start a selection. */
+    pointer-events: none;
+    color: var(--xterm-foreground);
+}
+.xterm .xterm-rows,
+.xterm .xterm-rows span {
+    font-family: var(--xterm-font-family);
+    font-size: var(--xterm-font-size);
+    font-kerning: none;
+    white-space: pre;
+}
+.xterm .xterm-rows .xterm-dim {
+    color: var(--xterm-foreground-dim);
+}
+.xterm span:not(.xterm-bold) {
+    font-weight: var(--xterm-font-weight);
+}
+.xterm span.xterm-bold {
+    font-weight: var(--xterm-font-weight-bold);
+}
+.xterm span.xterm-italic {
+    font-style: italic;
+}
+.xterm span.xterm-blink-hidden {
+    visibility: hidden;
+}
+
+@keyframes xterm-blink-underline {
+    50% {
+        border-bottom-style: hidden;
+    }
+}
+@keyframes xterm-blink-bar {
+    50% {
+        box-shadow: none;
+    }
+}
+@keyframes xterm-blink-block {
+    0% {
+        background-color: var(--xterm-cursor);
+        color: var(--xterm-cursor-accent);
+    }
+    50% {
+        background-color: inherit;
+        color: var(--xterm-cursor);
+    }
+}
+
+.xterm .xterm-rows.xterm-focus .xterm-cursor.xterm-cursor-blink.xterm-cursor-underline {
+    animation: xterm-blink-underline 1s step-end infinite;
+}
+.xterm .xterm-rows.xterm-focus .xterm-cursor.xterm-cursor-blink.xterm-cursor-bar {
+    animation: xterm-blink-bar 1s step-end infinite;
+}
+.xterm .xterm-rows.xterm-focus .xterm-cursor.xterm-cursor-blink.xterm-cursor-block {
+    animation: xterm-blink-block 1s step-end infinite;
+}
+/* Disable cursor blinking when idle */
+.xterm .xterm-rows.xterm-cursor-blink-idle .xterm-cursor.xterm-cursor-blink {
+    animation: none !important;
+}
+/* !important helps fix an issue where the cursor will not render on top of the selection,
+ * however it's very hard to fix this issue and retain the blink animation without the use of
+ * !important. So this edge case fails when cursor blink is on. */
+.xterm .xterm-rows .xterm-cursor.xterm-cursor-block {
+    background-color: var(--xterm-cursor);
+    color: var(--xterm-cursor-accent);
+}
+.xterm .xterm-rows .xterm-cursor.xterm-cursor-block:not(.xterm-cursor-blink) {
+    background-color: var(--xterm-cursor) !important;
+    color: var(--xterm-cursor-accent) !important;
+}
+.xterm .xterm-rows .xterm-cursor.xterm-cursor-outline {
+    outline: 1px solid var(--xterm-cursor);
+    outline-offset: -1px;
+}
+.xterm .xterm-rows .xterm-cursor.xterm-cursor-bar {
+    box-shadow: var(--xterm-cursor-width) 0 0 var(--xterm-cursor) inset;
+}
+.xterm .xterm-rows .xterm-cursor.xterm-cursor-underline {
+    border-bottom: 1px var(--xterm-cursor);
+    border-bottom-style: solid;
+    height: calc(100% - 1px);
+}
+
+.xterm .xterm-selection {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    pointer-events: none;
+}
+.xterm.focus .xterm-selection div {
+    position: absolute;
+    background-color: var(--xterm-selection);
+}
+.xterm .xterm-selection div {
+    position: absolute;
+    background-color: var(--xterm-selection-inactive);
+}
+
+/* Palette colors 0-255, and 257 for inverted default colors */
+.xterm .xterm-fg-0 { color: var(--xterm-fg-0); }
+.xterm .xterm-fg-0.xterm-dim { color: var(--xterm-fg-0-dim); }
+.xterm .xterm-bg-0 { background-color: var(--xterm-bg-0); }
+.xterm .xterm-fg-1 { color: var(--xterm-fg-1); }
+.xterm .xterm-fg-1.xterm-dim { color: var(--xterm-fg-1-dim); }
+.xterm .xterm-bg-1 { background-color: var(--xterm-bg-1); }
+.xterm .xterm-fg-2 { color: var(--xterm-fg-2); }
+.xterm .xterm-fg-2.xterm-dim { color: var(--xterm-fg-2-dim); }
+.xterm .xterm-bg-2 { background-color: var(--xterm-bg-2); }
+.xterm .xterm-fg-3 { color: var(--xterm-fg-3); }
+.xterm .xterm-fg-3.xterm-dim { color: var(--xterm-fg-3-dim); }
+.xterm .xterm-bg-3 { background-color: var(--xterm-bg-3); }
+.xterm .xterm-fg-4 { color: var(--xterm-fg-4); }
+.xterm .xterm-fg-4.xterm-dim { color: var(--xterm-fg-4-dim); }
+.xterm .xterm-bg-4 { background-color: var(--xterm-bg-4); }
+.xterm .xterm-fg-5 { color: var(--xterm-fg-5); }
+.xterm .xterm-fg-5.xterm-dim { color: var(--xterm-fg-5-dim); }
+.xterm .xterm-bg-5 { background-color: var(--xterm-bg-5); }
+.xterm .xterm-fg-6 { color: var(--xterm-fg-6); }
+.xterm .xterm-fg-6.xterm-dim { color: var(--xterm-fg-6-dim); }
+.xterm .xterm-bg-6 { background-color: var(--xterm-bg-6); }
+.xterm .xterm-fg-7 { color: var(--xterm-fg-7); }
+.xterm .xterm-fg-7.xterm-dim { color: var(--xterm-fg-7-dim); }
+.xterm .xterm-bg-7 { background-color: var(--xterm-bg-7); }
+.xterm .xterm-fg-8 { color: var(--xterm-fg-8); }
+.xterm .xterm-fg-8.xterm-dim { color: var(--xterm-fg-8-dim); }
+.xterm .xterm-bg-8 { background-color: var(--xterm-bg-8); }
+.xterm .xterm-fg-9 { color: var(--xterm-fg-9); }
+.xterm .xterm-fg-9.xterm-dim { color: var(--xterm-fg-9-dim); }
+.xterm .xterm-bg-9 { background-color: var(--xterm-bg-9); }
+.xterm .xterm-fg-10 { color: var(--xterm-fg-10); }
+.xterm .xterm-fg-10.xterm-dim { color: var(--xterm-fg-10-dim); }
+.xterm .xterm-bg-10 { background-color: var(--xterm-bg-10); }
+.xterm .xterm-fg-11 { color: var(--xterm-fg-11); }
+.xterm .xterm-fg-11.xterm-dim { color: var(--xterm-fg-11-dim); }
+.xterm .xterm-bg-11 { background-color: var(--xterm-bg-11); }
+.xterm .xterm-fg-12 { color: var(--xterm-fg-12); }
+.xterm .xterm-fg-12.xterm-dim { color: var(--xterm-fg-12-dim); }
+.xterm .xterm-bg-12 { background-color: var(--xterm-bg-12); }
+.xterm .xterm-fg-13 { color: var(--xterm-fg-13); }
+.xterm .xterm-fg-13.xterm-dim { color: var(--xterm-fg-13-dim); }
+.xterm .xterm-bg-13 { background-color: var(--xterm-bg-13); }
+.xterm .xterm-fg-14 { color: var(--xterm-fg-14); }
+.xterm .xterm-fg-14.xterm-dim { color: var(--xterm-fg-14-dim); }
+.xterm .xterm-bg-14 { background-color: var(--xterm-bg-14); }
+.xterm .xterm-fg-15 { color: var(--xterm-fg-15); }
+.xterm .xterm-fg-15.xterm-dim { color: var(--xterm-fg-15-dim); }
+.xterm .xterm-bg-15 { background-color: var(--xterm-bg-15); }
+.xterm .xterm-fg-16 { color: var(--xterm-fg-16); }
+.xterm .xterm-fg-16.xterm-dim { color: var(--xterm-fg-16-dim); }
+.xterm .xterm-bg-16 { background-color: var(--xterm-bg-16); }
+.xterm .xterm-fg-17 { color: var(--xterm-fg-17); }
+.xterm .xterm-fg-17.xterm-dim { color: var(--xterm-fg-17-dim); }
+.xterm .xterm-bg-17 { background-color: var(--xterm-bg-17); }
+.xterm .xterm-fg-18 { color: var(--xterm-fg-18); }
+.xterm .xterm-fg-18.xterm-dim { color: var(--xterm-fg-18-dim); }
+.xterm .xterm-bg-18 { background-color: var(--xterm-bg-18); }
+.xterm .xterm-fg-19 { color: var(--xterm-fg-19); }
+.xterm .xterm-fg-19.xterm-dim { color: var(--xterm-fg-19-dim); }
+.xterm .xterm-bg-19 { background-color: var(--xterm-bg-19); }
+.xterm .xterm-fg-20 { color: var(--xterm-fg-20); }
+.xterm .xterm-fg-20.xterm-dim { color: var(--xterm-fg-20-dim); }
+.xterm .xterm-bg-20 { background-color: var(--xterm-bg-20); }
+.xterm .xterm-fg-21 { color: var(--xterm-fg-21); }
+.xterm .xterm-fg-21.xterm-dim { color: var(--xterm-fg-21-dim); }
+.xterm .xterm-bg-21 { background-color: var(--xterm-bg-21); }
+.xterm .xterm-fg-22 { color: var(--xterm-fg-22); }
+.xterm .xterm-fg-22.xterm-dim { color: var(--xterm-fg-22-dim); }
+.xterm .xterm-bg-22 { background-color: var(--xterm-bg-22); }
+.xterm .xterm-fg-23 { color: var(--xterm-fg-23); }
+.xterm .xterm-fg-23.xterm-dim { color: var(--xterm-fg-23-dim); }
+.xterm .xterm-bg-23 { background-color: var(--xterm-bg-23); }
+.xterm .xterm-fg-24 { color: var(--xterm-fg-24); }
+.xterm .xterm-fg-24.xterm-dim { color: var(--xterm-fg-24-dim); }
+.xterm .xterm-bg-24 { background-color: var(--xterm-bg-24); }
+.xterm .xterm-fg-25 { color: var(--xterm-fg-25); }
+.xterm .xterm-fg-25.xterm-dim { color: var(--xterm-fg-25-dim); }
+.xterm .xterm-bg-25 { background-color: var(--xterm-bg-25); }
+.xterm .xterm-fg-26 { color: var(--xterm-fg-26); }
+.xterm .xterm-fg-26.xterm-dim { color: var(--xterm-fg-26-dim); }
+.xterm .xterm-bg-26 { background-color: var(--xterm-bg-26); }
+.xterm .xterm-fg-27 { color: var(--xterm-fg-27); }
+.xterm .xterm-fg-27.xterm-dim { color: var(--xterm-fg-27-dim); }
+.xterm .xterm-bg-27 { background-color: var(--xterm-bg-27); }
+.xterm .xterm-fg-28 { color: var(--xterm-fg-28); }
+.xterm .xterm-fg-28.xterm-dim { color: var(--xterm-fg-28-dim); }
+.xterm .xterm-bg-28 { background-color: var(--xterm-bg-28); }
+.xterm .xterm-fg-29 { color: var(--xterm-fg-29); }
+.xterm .xterm-fg-29.xterm-dim { color: var(--xterm-fg-29-dim); }
+.xterm .xterm-bg-29 { background-color: var(--xterm-bg-29); }
+.xterm .xterm-fg-30 { color: var(--xterm-fg-30); }
+.xterm .xterm-fg-30.xterm-dim { color: var(--xterm-fg-30-dim); }
+.xterm .xterm-bg-30 { background-color: var(--xterm-bg-30); }
+.xterm .xterm-fg-31 { color: var(--xterm-fg-31); }
+.xterm .xterm-fg-31.xterm-dim { color: var(--xterm-fg-31-dim); }
+.xterm .xterm-bg-31 { background-color: var(--xterm-bg-31); }
+.xterm .xterm-fg-32 { color: var(--xterm-fg-32); }
+.xterm .xterm-fg-32.xterm-dim { color: var(--xterm-fg-32-dim); }
+.xterm .xterm-bg-32 { background-color: var(--xterm-bg-32); }
+.xterm .xterm-fg-33 { color: var(--xterm-fg-33); }
+.xterm .xterm-fg-33.xterm-dim { color: var(--xterm-fg-33-dim); }
+.xterm .xterm-bg-33 { background-color: var(--xterm-bg-33); }
+.xterm .xterm-fg-34 { color: var(--xterm-fg-34); }
+.xterm .xterm-fg-34.xterm-dim { color: var(--xterm-fg-34-dim); }
+.xterm .xterm-bg-34 { background-color: var(--xterm-bg-34); }
+.xterm .xterm-fg-35 { color: var(--xterm-fg-35); }
+.xterm .xterm-fg-35.xterm-dim { color: var(--xterm-fg-35-dim); }
+.xterm .xterm-bg-35 { background-color: var(--xterm-bg-35); }
+.xterm .xterm-fg-36 { color: var(--xterm-fg-36); }
+.xterm .xterm-fg-36.xterm-dim { color: var(--xterm-fg-36-dim); }
+.xterm .xterm-bg-36 { background-color: var(--xterm-bg-36); }
+.xterm .xterm-fg-37 { color: var(--xterm-fg-37); }
+.xterm .xterm-fg-37.xterm-dim { color: var(--xterm-fg-37-dim); }
+.xterm .xterm-bg-37 { background-color: var(--xterm-bg-37); }
+.xterm .xterm-fg-38 { color: var(--xterm-fg-38); }
+.xterm .xterm-fg-38.xterm-dim { color: var(--xterm-fg-38-dim); }
+.xterm .xterm-bg-38 { background-color: var(--xterm-bg-38); }
+.xterm .xterm-fg-39 { color: var(--xterm-fg-39); }
+.xterm .xterm-fg-39.xterm-dim { color: var(--xterm-fg-39-dim); }
+.xterm .xterm-bg-39 { background-color: var(--xterm-bg-39); }
+.xterm .xterm-fg-40 { color: var(--xterm-fg-40); }
+.xterm .xterm-fg-40.xterm-dim { color: var(--xterm-fg-40-dim); }
+.xterm .xterm-bg-40 { background-color: var(--xterm-bg-40); }
+.xterm .xterm-fg-41 { color: var(--xterm-fg-41); }
+.xterm .xterm-fg-41.xterm-dim { color: var(--xterm-fg-41-dim); }
+.xterm .xterm-bg-41 { background-color: var(--xterm-bg-41); }
+.xterm .xterm-fg-42 { color: var(--xterm-fg-42); }
+.xterm .xterm-fg-42.xterm-dim { color: var(--xterm-fg-42-dim); }
+.xterm .xterm-bg-42 { background-color: var(--xterm-bg-42); }
+.xterm .xterm-fg-43 { color: var(--xterm-fg-43); }
+.xterm .xterm-fg-43.xterm-dim { color: var(--xterm-fg-43-dim); }
+.xterm .xterm-bg-43 { background-color: var(--xterm-bg-43); }
+.xterm .xterm-fg-44 { color: var(--xterm-fg-44); }
+.xterm .xterm-fg-44.xterm-dim { color: var(--xterm-fg-44-dim); }
+.xterm .xterm-bg-44 { background-color: var(--xterm-bg-44); }
+.xterm .xterm-fg-45 { color: var(--xterm-fg-45); }
+.xterm .xterm-fg-45.xterm-dim { color: var(--xterm-fg-45-dim); }
+.xterm .xterm-bg-45 { background-color: var(--xterm-bg-45); }
+.xterm .xterm-fg-46 { color: var(--xterm-fg-46); }
+.xterm .xterm-fg-46.xterm-dim { color: var(--xterm-fg-46-dim); }
+.xterm .xterm-bg-46 { background-color: var(--xterm-bg-46); }
+.xterm .xterm-fg-47 { color: var(--xterm-fg-47); }
+.xterm .xterm-fg-47.xterm-dim { color: var(--xterm-fg-47-dim); }
+.xterm .xterm-bg-47 { background-color: var(--xterm-bg-47); }
+.xterm .xterm-fg-48 { color: var(--xterm-fg-48); }
+.xterm .xterm-fg-48.xterm-dim { color: var(--xterm-fg-48-dim); }
+.xterm .xterm-bg-48 { background-color: var(--xterm-bg-48); }
+.xterm .xterm-fg-49 { color: var(--xterm-fg-49); }
+.xterm .xterm-fg-49.xterm-dim { color: var(--xterm-fg-49-dim); }
+.xterm .xterm-bg-49 { background-color: var(--xterm-bg-49); }
+.xterm .xterm-fg-50 { color: var(--xterm-fg-50); }
+.xterm .xterm-fg-50.xterm-dim { color: var(--xterm-fg-50-dim); }
+.xterm .xterm-bg-50 { background-color: var(--xterm-bg-50); }
+.xterm .xterm-fg-51 { color: var(--xterm-fg-51); }
+.xterm .xterm-fg-51.xterm-dim { color: var(--xterm-fg-51-dim); }
+.xterm .xterm-bg-51 { background-color: var(--xterm-bg-51); }
+.xterm .xterm-fg-52 { color: var(--xterm-fg-52); }
+.xterm .xterm-fg-52.xterm-dim { color: var(--xterm-fg-52-dim); }
+.xterm .xterm-bg-52 { background-color: var(--xterm-bg-52); }
+.xterm .xterm-fg-53 { color: var(--xterm-fg-53); }
+.xterm .xterm-fg-53.xterm-dim { color: var(--xterm-fg-53-dim); }
+.xterm .xterm-bg-53 { background-color: var(--xterm-bg-53); }
+.xterm .xterm-fg-54 { color: var(--xterm-fg-54); }
+.xterm .xterm-fg-54.xterm-dim { color: var(--xterm-fg-54-dim); }
+.xterm .xterm-bg-54 { background-color: var(--xterm-bg-54); }
+.xterm .xterm-fg-55 { color: var(--xterm-fg-55); }
+.xterm .xterm-fg-55.xterm-dim { color: var(--xterm-fg-55-dim); }
+.xterm .xterm-bg-55 { background-color: var(--xterm-bg-55); }
+.xterm .xterm-fg-56 { color: var(--xterm-fg-56); }
+.xterm .xterm-fg-56.xterm-dim { color: var(--xterm-fg-56-dim); }
+.xterm .xterm-bg-56 { background-color: var(--xterm-bg-56); }
+.xterm .xterm-fg-57 { color: var(--xterm-fg-57); }
+.xterm .xterm-fg-57.xterm-dim { color: var(--xterm-fg-57-dim); }
+.xterm .xterm-bg-57 { background-color: var(--xterm-bg-57); }
+.xterm .xterm-fg-58 { color: var(--xterm-fg-58); }
+.xterm .xterm-fg-58.xterm-dim { color: var(--xterm-fg-58-dim); }
+.xterm .xterm-bg-58 { background-color: var(--xterm-bg-58); }
+.xterm .xterm-fg-59 { color: var(--xterm-fg-59); }
+.xterm .xterm-fg-59.xterm-dim { color: var(--xterm-fg-59-dim); }
+.xterm .xterm-bg-59 { background-color: var(--xterm-bg-59); }
+.xterm .xterm-fg-60 { color: var(--xterm-fg-60); }
+.xterm .xterm-fg-60.xterm-dim { color: var(--xterm-fg-60-dim); }
+.xterm .xterm-bg-60 { background-color: var(--xterm-bg-60); }
+.xterm .xterm-fg-61 { color: var(--xterm-fg-61); }
+.xterm .xterm-fg-61.xterm-dim { color: var(--xterm-fg-61-dim); }
+.xterm .xterm-bg-61 { background-color: var(--xterm-bg-61); }
+.xterm .xterm-fg-62 { color: var(--xterm-fg-62); }
+.xterm .xterm-fg-62.xterm-dim { color: var(--xterm-fg-62-dim); }
+.xterm .xterm-bg-62 { background-color: var(--xterm-bg-62); }
+.xterm .xterm-fg-63 { color: var(--xterm-fg-63); }
+.xterm .xterm-fg-63.xterm-dim { color: var(--xterm-fg-63-dim); }
+.xterm .xterm-bg-63 { background-color: var(--xterm-bg-63); }
+.xterm .xterm-fg-64 { color: var(--xterm-fg-64); }
+.xterm .xterm-fg-64.xterm-dim { color: var(--xterm-fg-64-dim); }
+.xterm .xterm-bg-64 { background-color: var(--xterm-bg-64); }
+.xterm .xterm-fg-65 { color: var(--xterm-fg-65); }
+.xterm .xterm-fg-65.xterm-dim { color: var(--xterm-fg-65-dim); }
+.xterm .xterm-bg-65 { background-color: var(--xterm-bg-65); }
+.xterm .xterm-fg-66 { color: var(--xterm-fg-66); }
+.xterm .xterm-fg-66.xterm-dim { color: var(--xterm-fg-66-dim); }
+.xterm .xterm-bg-66 { background-color: var(--xterm-bg-66); }
+.xterm .xterm-fg-67 { color: var(--xterm-fg-67); }
+.xterm .xterm-fg-67.xterm-dim { color: var(--xterm-fg-67-dim); }
+.xterm .xterm-bg-67 { background-color: var(--xterm-bg-67); }
+.xterm .xterm-fg-68 { color: var(--xterm-fg-68); }
+.xterm .xterm-fg-68.xterm-dim { color: var(--xterm-fg-68-dim); }
+.xterm .xterm-bg-68 { background-color: var(--xterm-bg-68); }
+.xterm .xterm-fg-69 { color: var(--xterm-fg-69); }
+.xterm .xterm-fg-69.xterm-dim { color: var(--xterm-fg-69-dim); }
+.xterm .xterm-bg-69 { background-color: var(--xterm-bg-69); }
+.xterm .xterm-fg-70 { color: var(--xterm-fg-70); }
+.xterm .xterm-fg-70.xterm-dim { color: var(--xterm-fg-70-dim); }
+.xterm .xterm-bg-70 { background-color: var(--xterm-bg-70); }
+.xterm .xterm-fg-71 { color: var(--xterm-fg-71); }
+.xterm .xterm-fg-71.xterm-dim { color: var(--xterm-fg-71-dim); }
+.xterm .xterm-bg-71 { background-color: var(--xterm-bg-71); }
+.xterm .xterm-fg-72 { color: var(--xterm-fg-72); }
+.xterm .xterm-fg-72.xterm-dim { color: var(--xterm-fg-72-dim); }
+.xterm .xterm-bg-72 { background-color: var(--xterm-bg-72); }
+.xterm .xterm-fg-73 { color: var(--xterm-fg-73); }
+.xterm .xterm-fg-73.xterm-dim { color: var(--xterm-fg-73-dim); }
+.xterm .xterm-bg-73 { background-color: var(--xterm-bg-73); }
+.xterm .xterm-fg-74 { color: var(--xterm-fg-74); }
+.xterm .xterm-fg-74.xterm-dim { color: var(--xterm-fg-74-dim); }
+.xterm .xterm-bg-74 { background-color: var(--xterm-bg-74); }
+.xterm .xterm-fg-75 { color: var(--xterm-fg-75); }
+.xterm .xterm-fg-75.xterm-dim { color: var(--xterm-fg-75-dim); }
+.xterm .xterm-bg-75 { background-color: var(--xterm-bg-75); }
+.xterm .xterm-fg-76 { color: var(--xterm-fg-76); }
+.xterm .xterm-fg-76.xterm-dim { color: var(--xterm-fg-76-dim); }
+.xterm .xterm-bg-76 { background-color: var(--xterm-bg-76); }
+.xterm .xterm-fg-77 { color: var(--xterm-fg-77); }
+.xterm .xterm-fg-77.xterm-dim { color: var(--xterm-fg-77-dim); }
+.xterm .xterm-bg-77 { background-color: var(--xterm-bg-77); }
+.xterm .xterm-fg-78 { color: var(--xterm-fg-78); }
+.xterm .xterm-fg-78.xterm-dim { color: var(--xterm-fg-78-dim); }
+.xterm .xterm-bg-78 { background-color: var(--xterm-bg-78); }
+.xterm .xterm-fg-79 { color: var(--xterm-fg-79); }
+.xterm .xterm-fg-79.xterm-dim { color: var(--xterm-fg-79-dim); }
+.xterm .xterm-bg-79 { background-color: var(--xterm-bg-79); }
+.xterm .xterm-fg-80 { color: var(--xterm-fg-80); }
+.xterm .xterm-fg-80.xterm-dim { color: var(--xterm-fg-80-dim); }
+.xterm .xterm-bg-80 { background-color: var(--xterm-bg-80); }
+.xterm .xterm-fg-81 { color: var(--xterm-fg-81); }
+.xterm .xterm-fg-81.xterm-dim { color: var(--xterm-fg-81-dim); }
+.xterm .xterm-bg-81 { background-color: var(--xterm-bg-81); }
+.xterm .xterm-fg-82 { color: var(--xterm-fg-82); }
+.xterm .xterm-fg-82.xterm-dim { color: var(--xterm-fg-82-dim); }
+.xterm .xterm-bg-82 { background-color: var(--xterm-bg-82); }
+.xterm .xterm-fg-83 { color: var(--xterm-fg-83); }
+.xterm .xterm-fg-83.xterm-dim { color: var(--xterm-fg-83-dim); }
+.xterm .xterm-bg-83 { background-color: var(--xterm-bg-83); }
+.xterm .xterm-fg-84 { color: var(--xterm-fg-84); }
+.xterm .xterm-fg-84.xterm-dim { color: var(--xterm-fg-84-dim); }
+.xterm .xterm-bg-84 { background-color: var(--xterm-bg-84); }
+.xterm .xterm-fg-85 { color: var(--xterm-fg-85); }
+.xterm .xterm-fg-85.xterm-dim { color: var(--xterm-fg-85-dim); }
+.xterm .xterm-bg-85 { background-color: var(--xterm-bg-85); }
+.xterm .xterm-fg-86 { color: var(--xterm-fg-86); }
+.xterm .xterm-fg-86.xterm-dim { color: var(--xterm-fg-86-dim); }
+.xterm .xterm-bg-86 { background-color: var(--xterm-bg-86); }
+.xterm .xterm-fg-87 { color: var(--xterm-fg-87); }
+.xterm .xterm-fg-87.xterm-dim { color: var(--xterm-fg-87-dim); }
+.xterm .xterm-bg-87 { background-color: var(--xterm-bg-87); }
+.xterm .xterm-fg-88 { color: var(--xterm-fg-88); }
+.xterm .xterm-fg-88.xterm-dim { color: var(--xterm-fg-88-dim); }
+.xterm .xterm-bg-88 { background-color: var(--xterm-bg-88); }
+.xterm .xterm-fg-89 { color: var(--xterm-fg-89); }
+.xterm .xterm-fg-89.xterm-dim { color: var(--xterm-fg-89-dim); }
+.xterm .xterm-bg-89 { background-color: var(--xterm-bg-89); }
+.xterm .xterm-fg-90 { color: var(--xterm-fg-90); }
+.xterm .xterm-fg-90.xterm-dim { color: var(--xterm-fg-90-dim); }
+.xterm .xterm-bg-90 { background-color: var(--xterm-bg-90); }
+.xterm .xterm-fg-91 { color: var(--xterm-fg-91); }
+.xterm .xterm-fg-91.xterm-dim { color: var(--xterm-fg-91-dim); }
+.xterm .xterm-bg-91 { background-color: var(--xterm-bg-91); }
+.xterm .xterm-fg-92 { color: var(--xterm-fg-92); }
+.xterm .xterm-fg-92.xterm-dim { color: var(--xterm-fg-92-dim); }
+.xterm .xterm-bg-92 { background-color: var(--xterm-bg-92); }
+.xterm .xterm-fg-93 { color: var(--xterm-fg-93); }
+.xterm .xterm-fg-93.xterm-dim { color: var(--xterm-fg-93-dim); }
+.xterm .xterm-bg-93 { background-color: var(--xterm-bg-93); }
+.xterm .xterm-fg-94 { color: var(--xterm-fg-94); }
+.xterm .xterm-fg-94.xterm-dim { color: var(--xterm-fg-94-dim); }
+.xterm .xterm-bg-94 { background-color: var(--xterm-bg-94); }
+.xterm .xterm-fg-95 { color: var(--xterm-fg-95); }
+.xterm .xterm-fg-95.xterm-dim { color: var(--xterm-fg-95-dim); }
+.xterm .xterm-bg-95 { background-color: var(--xterm-bg-95); }
+.xterm .xterm-fg-96 { color: var(--xterm-fg-96); }
+.xterm .xterm-fg-96.xterm-dim { color: var(--xterm-fg-96-dim); }
+.xterm .xterm-bg-96 { background-color: var(--xterm-bg-96); }
+.xterm .xterm-fg-97 { color: var(--xterm-fg-97); }
+.xterm .xterm-fg-97.xterm-dim { color: var(--xterm-fg-97-dim); }
+.xterm .xterm-bg-97 { background-color: var(--xterm-bg-97); }
+.xterm .xterm-fg-98 { color: var(--xterm-fg-98); }
+.xterm .xterm-fg-98.xterm-dim { color: var(--xterm-fg-98-dim); }
+.xterm .xterm-bg-98 { background-color: var(--xterm-bg-98); }
+.xterm .xterm-fg-99 { color: var(--xterm-fg-99); }
+.xterm .xterm-fg-99.xterm-dim { color: var(--xterm-fg-99-dim); }
+.xterm .xterm-bg-99 { background-color: var(--xterm-bg-99); }
+.xterm .xterm-fg-100 { color: var(--xterm-fg-100); }
+.xterm .xterm-fg-100.xterm-dim { color: var(--xterm-fg-100-dim); }
+.xterm .xterm-bg-100 { background-color: var(--xterm-bg-100); }
+.xterm .xterm-fg-101 { color: var(--xterm-fg-101); }
+.xterm .xterm-fg-101.xterm-dim { color: var(--xterm-fg-101-dim); }
+.xterm .xterm-bg-101 { background-color: var(--xterm-bg-101); }
+.xterm .xterm-fg-102 { color: var(--xterm-fg-102); }
+.xterm .xterm-fg-102.xterm-dim { color: var(--xterm-fg-102-dim); }
+.xterm .xterm-bg-102 { background-color: var(--xterm-bg-102); }
+.xterm .xterm-fg-103 { color: var(--xterm-fg-103); }
+.xterm .xterm-fg-103.xterm-dim { color: var(--xterm-fg-103-dim); }
+.xterm .xterm-bg-103 { background-color: var(--xterm-bg-103); }
+.xterm .xterm-fg-104 { color: var(--xterm-fg-104); }
+.xterm .xterm-fg-104.xterm-dim { color: var(--xterm-fg-104-dim); }
+.xterm .xterm-bg-104 { background-color: var(--xterm-bg-104); }
+.xterm .xterm-fg-105 { color: var(--xterm-fg-105); }
+.xterm .xterm-fg-105.xterm-dim { color: var(--xterm-fg-105-dim); }
+.xterm .xterm-bg-105 { background-color: var(--xterm-bg-105); }
+.xterm .xterm-fg-106 { color: var(--xterm-fg-106); }
+.xterm .xterm-fg-106.xterm-dim { color: var(--xterm-fg-106-dim); }
+.xterm .xterm-bg-106 { background-color: var(--xterm-bg-106); }
+.xterm .xterm-fg-107 { color: var(--xterm-fg-107); }
+.xterm .xterm-fg-107.xterm-dim { color: var(--xterm-fg-107-dim); }
+.xterm .xterm-bg-107 { background-color: var(--xterm-bg-107); }
+.xterm .xterm-fg-108 { color: var(--xterm-fg-108); }
+.xterm .xterm-fg-108.xterm-dim { color: var(--xterm-fg-108-dim); }
+.xterm .xterm-bg-108 { background-color: var(--xterm-bg-108); }
+.xterm .xterm-fg-109 { color: var(--xterm-fg-109); }
+.xterm .xterm-fg-109.xterm-dim { color: var(--xterm-fg-109-dim); }
+.xterm .xterm-bg-109 { background-color: var(--xterm-bg-109); }
+.xterm .xterm-fg-110 { color: var(--xterm-fg-110); }
+.xterm .xterm-fg-110.xterm-dim { color: var(--xterm-fg-110-dim); }
+.xterm .xterm-bg-110 { background-color: var(--xterm-bg-110); }
+.xterm .xterm-fg-111 { color: var(--xterm-fg-111); }
+.xterm .xterm-fg-111.xterm-dim { color: var(--xterm-fg-111-dim); }
+.xterm .xterm-bg-111 { background-color: var(--xterm-bg-111); }
+.xterm .xterm-fg-112 { color: var(--xterm-fg-112); }
+.xterm .xterm-fg-112.xterm-dim { color: var(--xterm-fg-112-dim); }
+.xterm .xterm-bg-112 { background-color: var(--xterm-bg-112); }
+.xterm .xterm-fg-113 { color: var(--xterm-fg-113); }
+.xterm .xterm-fg-113.xterm-dim { color: var(--xterm-fg-113-dim); }
+.xterm .xterm-bg-113 { background-color: var(--xterm-bg-113); }
+.xterm .xterm-fg-114 { color: var(--xterm-fg-114); }
+.xterm .xterm-fg-114.xterm-dim { color: var(--xterm-fg-114-dim); }
+.xterm .xterm-bg-114 { background-color: var(--xterm-bg-114); }
+.xterm .xterm-fg-115 { color: var(--xterm-fg-115); }
+.xterm .xterm-fg-115.xterm-dim { color: var(--xterm-fg-115-dim); }
+.xterm .xterm-bg-115 { background-color: var(--xterm-bg-115); }
+.xterm .xterm-fg-116 { color: var(--xterm-fg-116); }
+.xterm .xterm-fg-116.xterm-dim { color: var(--xterm-fg-116-dim); }
+.xterm .xterm-bg-116 { background-color: var(--xterm-bg-116); }
+.xterm .xterm-fg-117 { color: var(--xterm-fg-117); }
+.xterm .xterm-fg-117.xterm-dim { color: var(--xterm-fg-117-dim); }
+.xterm .xterm-bg-117 { background-color: var(--xterm-bg-117); }
+.xterm .xterm-fg-118 { color: var(--xterm-fg-118); }
+.xterm .xterm-fg-118.xterm-dim { color: var(--xterm-fg-118-dim); }
+.xterm .xterm-bg-118 { background-color: var(--xterm-bg-118); }
+.xterm .xterm-fg-119 { color: var(--xterm-fg-119); }
+.xterm .xterm-fg-119.xterm-dim { color: var(--xterm-fg-119-dim); }
+.xterm .xterm-bg-119 { background-color: var(--xterm-bg-119); }
+.xterm .xterm-fg-120 { color: var(--xterm-fg-120); }
+.xterm .xterm-fg-120.xterm-dim { color: var(--xterm-fg-120-dim); }
+.xterm .xterm-bg-120 { background-color: var(--xterm-bg-120); }
+.xterm .xterm-fg-121 { color: var(--xterm-fg-121); }
+.xterm .xterm-fg-121.xterm-dim { color: var(--xterm-fg-121-dim); }
+.xterm .xterm-bg-121 { background-color: var(--xterm-bg-121); }
+.xterm .xterm-fg-122 { color: var(--xterm-fg-122); }
+.xterm .xterm-fg-122.xterm-dim { color: var(--xterm-fg-122-dim); }
+.xterm .xterm-bg-122 { background-color: var(--xterm-bg-122); }
+.xterm .xterm-fg-123 { color: var(--xterm-fg-123); }
+.xterm .xterm-fg-123.xterm-dim { color: var(--xterm-fg-123-dim); }
+.xterm .xterm-bg-123 { background-color: var(--xterm-bg-123); }
+.xterm .xterm-fg-124 { color: var(--xterm-fg-124); }
+.xterm .xterm-fg-124.xterm-dim { color: var(--xterm-fg-124-dim); }
+.xterm .xterm-bg-124 { background-color: var(--xterm-bg-124); }
+.xterm .xterm-fg-125 { color: var(--xterm-fg-125); }
+.xterm .xterm-fg-125.xterm-dim { color: var(--xterm-fg-125-dim); }
+.xterm .xterm-bg-125 { background-color: var(--xterm-bg-125); }
+.xterm .xterm-fg-126 { color: var(--xterm-fg-126); }
+.xterm .xterm-fg-126.xterm-dim { color: var(--xterm-fg-126-dim); }
+.xterm .xterm-bg-126 { background-color: var(--xterm-bg-126); }
+.xterm .xterm-fg-127 { color: var(--xterm-fg-127); }
+.xterm .xterm-fg-127.xterm-dim { color: var(--xterm-fg-127-dim); }
+.xterm .xterm-bg-127 { background-color: var(--xterm-bg-127); }
+.xterm .xterm-fg-128 { color: var(--xterm-fg-128); }
+.xterm .xterm-fg-128.xterm-dim { color: var(--xterm-fg-128-dim); }
+.xterm .xterm-bg-128 { background-color: var(--xterm-bg-128); }
+.xterm .xterm-fg-129 { color: var(--xterm-fg-129); }
+.xterm .xterm-fg-129.xterm-dim { color: var(--xterm-fg-129-dim); }
+.xterm .xterm-bg-129 { background-color: var(--xterm-bg-129); }
+.xterm .xterm-fg-130 { color: var(--xterm-fg-130); }
+.xterm .xterm-fg-130.xterm-dim { color: var(--xterm-fg-130-dim); }
+.xterm .xterm-bg-130 { background-color: var(--xterm-bg-130); }
+.xterm .xterm-fg-131 { color: var(--xterm-fg-131); }
+.xterm .xterm-fg-131.xterm-dim { color: var(--xterm-fg-131-dim); }
+.xterm .xterm-bg-131 { background-color: var(--xterm-bg-131); }
+.xterm .xterm-fg-132 { color: var(--xterm-fg-132); }
+.xterm .xterm-fg-132.xterm-dim { color: var(--xterm-fg-132-dim); }
+.xterm .xterm-bg-132 { background-color: var(--xterm-bg-132); }
+.xterm .xterm-fg-133 { color: var(--xterm-fg-133); }
+.xterm .xterm-fg-133.xterm-dim { color: var(--xterm-fg-133-dim); }
+.xterm .xterm-bg-133 { background-color: var(--xterm-bg-133); }
+.xterm .xterm-fg-134 { color: var(--xterm-fg-134); }
+.xterm .xterm-fg-134.xterm-dim { color: var(--xterm-fg-134-dim); }
+.xterm .xterm-bg-134 { background-color: var(--xterm-bg-134); }
+.xterm .xterm-fg-135 { color: var(--xterm-fg-135); }
+.xterm .xterm-fg-135.xterm-dim { color: var(--xterm-fg-135-dim); }
+.xterm .xterm-bg-135 { background-color: var(--xterm-bg-135); }
+.xterm .xterm-fg-136 { color: var(--xterm-fg-136); }
+.xterm .xterm-fg-136.xterm-dim { color: var(--xterm-fg-136-dim); }
+.xterm .xterm-bg-136 { background-color: var(--xterm-bg-136); }
+.xterm .xterm-fg-137 { color: var(--xterm-fg-137); }
+.xterm .xterm-fg-137.xterm-dim { color: var(--xterm-fg-137-dim); }
+.xterm .xterm-bg-137 { background-color: var(--xterm-bg-137); }
+.xterm .xterm-fg-138 { color: var(--xterm-fg-138); }
+.xterm .xterm-fg-138.xterm-dim { color: var(--xterm-fg-138-dim); }
+.xterm .xterm-bg-138 { background-color: var(--xterm-bg-138); }
+.xterm .xterm-fg-139 { color: var(--xterm-fg-139); }
+.xterm .xterm-fg-139.xterm-dim { color: var(--xterm-fg-139-dim); }
+.xterm .xterm-bg-139 { background-color: var(--xterm-bg-139); }
+.xterm .xterm-fg-140 { color: var(--xterm-fg-140); }
+.xterm .xterm-fg-140.xterm-dim { color: var(--xterm-fg-140-dim); }
+.xterm .xterm-bg-140 { background-color: var(--xterm-bg-140); }
+.xterm .xterm-fg-141 { color: var(--xterm-fg-141); }
+.xterm .xterm-fg-141.xterm-dim { color: var(--xterm-fg-141-dim); }
+.xterm .xterm-bg-141 { background-color: var(--xterm-bg-141); }
+.xterm .xterm-fg-142 { color: var(--xterm-fg-142); }
+.xterm .xterm-fg-142.xterm-dim { color: var(--xterm-fg-142-dim); }
+.xterm .xterm-bg-142 { background-color: var(--xterm-bg-142); }
+.xterm .xterm-fg-143 { color: var(--xterm-fg-143); }
+.xterm .xterm-fg-143.xterm-dim { color: var(--xterm-fg-143-dim); }
+.xterm .xterm-bg-143 { background-color: var(--xterm-bg-143); }
+.xterm .xterm-fg-144 { color: var(--xterm-fg-144); }
+.xterm .xterm-fg-144.xterm-dim { color: var(--xterm-fg-144-dim); }
+.xterm .xterm-bg-144 { background-color: var(--xterm-bg-144); }
+.xterm .xterm-fg-145 { color: var(--xterm-fg-145); }
+.xterm .xterm-fg-145.xterm-dim { color: var(--xterm-fg-145-dim); }
+.xterm .xterm-bg-145 { background-color: var(--xterm-bg-145); }
+.xterm .xterm-fg-146 { color: var(--xterm-fg-146); }
+.xterm .xterm-fg-146.xterm-dim { color: var(--xterm-fg-146-dim); }
+.xterm .xterm-bg-146 { background-color: var(--xterm-bg-146); }
+.xterm .xterm-fg-147 { color: var(--xterm-fg-147); }
+.xterm .xterm-fg-147.xterm-dim { color: var(--xterm-fg-147-dim); }
+.xterm .xterm-bg-147 { background-color: var(--xterm-bg-147); }
+.xterm .xterm-fg-148 { color: var(--xterm-fg-148); }
+.xterm .xterm-fg-148.xterm-dim { color: var(--xterm-fg-148-dim); }
+.xterm .xterm-bg-148 { background-color: var(--xterm-bg-148); }
+.xterm .xterm-fg-149 { color: var(--xterm-fg-149); }
+.xterm .xterm-fg-149.xterm-dim { color: var(--xterm-fg-149-dim); }
+.xterm .xterm-bg-149 { background-color: var(--xterm-bg-149); }
+.xterm .xterm-fg-150 { color: var(--xterm-fg-150); }
+.xterm .xterm-fg-150.xterm-dim { color: var(--xterm-fg-150-dim); }
+.xterm .xterm-bg-150 { background-color: var(--xterm-bg-150); }
+.xterm .xterm-fg-151 { color: var(--xterm-fg-151); }
+.xterm .xterm-fg-151.xterm-dim { color: var(--xterm-fg-151-dim); }
+.xterm .xterm-bg-151 { background-color: var(--xterm-bg-151); }
+.xterm .xterm-fg-152 { color: var(--xterm-fg-152); }
+.xterm .xterm-fg-152.xterm-dim { color: var(--xterm-fg-152-dim); }
+.xterm .xterm-bg-152 { background-color: var(--xterm-bg-152); }
+.xterm .xterm-fg-153 { color: var(--xterm-fg-153); }
+.xterm .xterm-fg-153.xterm-dim { color: var(--xterm-fg-153-dim); }
+.xterm .xterm-bg-153 { background-color: var(--xterm-bg-153); }
+.xterm .xterm-fg-154 { color: var(--xterm-fg-154); }
+.xterm .xterm-fg-154.xterm-dim { color: var(--xterm-fg-154-dim); }
+.xterm .xterm-bg-154 { background-color: var(--xterm-bg-154); }
+.xterm .xterm-fg-155 { color: var(--xterm-fg-155); }
+.xterm .xterm-fg-155.xterm-dim { color: var(--xterm-fg-155-dim); }
+.xterm .xterm-bg-155 { background-color: var(--xterm-bg-155); }
+.xterm .xterm-fg-156 { color: var(--xterm-fg-156); }
+.xterm .xterm-fg-156.xterm-dim { color: var(--xterm-fg-156-dim); }
+.xterm .xterm-bg-156 { background-color: var(--xterm-bg-156); }
+.xterm .xterm-fg-157 { color: var(--xterm-fg-157); }
+.xterm .xterm-fg-157.xterm-dim { color: var(--xterm-fg-157-dim); }
+.xterm .xterm-bg-157 { background-color: var(--xterm-bg-157); }
+.xterm .xterm-fg-158 { color: var(--xterm-fg-158); }
+.xterm .xterm-fg-158.xterm-dim { color: var(--xterm-fg-158-dim); }
+.xterm .xterm-bg-158 { background-color: var(--xterm-bg-158); }
+.xterm .xterm-fg-159 { color: var(--xterm-fg-159); }
+.xterm .xterm-fg-159.xterm-dim { color: var(--xterm-fg-159-dim); }
+.xterm .xterm-bg-159 { background-color: var(--xterm-bg-159); }
+.xterm .xterm-fg-160 { color: var(--xterm-fg-160); }
+.xterm .xterm-fg-160.xterm-dim { color: var(--xterm-fg-160-dim); }
+.xterm .xterm-bg-160 { background-color: var(--xterm-bg-160); }
+.xterm .xterm-fg-161 { color: var(--xterm-fg-161); }
+.xterm .xterm-fg-161.xterm-dim { color: var(--xterm-fg-161-dim); }
+.xterm .xterm-bg-161 { background-color: var(--xterm-bg-161); }
+.xterm .xterm-fg-162 { color: var(--xterm-fg-162); }
+.xterm .xterm-fg-162.xterm-dim { color: var(--xterm-fg-162-dim); }
+.xterm .xterm-bg-162 { background-color: var(--xterm-bg-162); }
+.xterm .xterm-fg-163 { color: var(--xterm-fg-163); }
+.xterm .xterm-fg-163.xterm-dim { color: var(--xterm-fg-163-dim); }
+.xterm .xterm-bg-163 { background-color: var(--xterm-bg-163); }
+.xterm .xterm-fg-164 { color: var(--xterm-fg-164); }
+.xterm .xterm-fg-164.xterm-dim { color: var(--xterm-fg-164-dim); }
+.xterm .xterm-bg-164 { background-color: var(--xterm-bg-164); }
+.xterm .xterm-fg-165 { color: var(--xterm-fg-165); }
+.xterm .xterm-fg-165.xterm-dim { color: var(--xterm-fg-165-dim); }
+.xterm .xterm-bg-165 { background-color: var(--xterm-bg-165); }
+.xterm .xterm-fg-166 { color: var(--xterm-fg-166); }
+.xterm .xterm-fg-166.xterm-dim { color: var(--xterm-fg-166-dim); }
+.xterm .xterm-bg-166 { background-color: var(--xterm-bg-166); }
+.xterm .xterm-fg-167 { color: var(--xterm-fg-167); }
+.xterm .xterm-fg-167.xterm-dim { color: var(--xterm-fg-167-dim); }
+.xterm .xterm-bg-167 { background-color: var(--xterm-bg-167); }
+.xterm .xterm-fg-168 { color: var(--xterm-fg-168); }
+.xterm .xterm-fg-168.xterm-dim { color: var(--xterm-fg-168-dim); }
+.xterm .xterm-bg-168 { background-color: var(--xterm-bg-168); }
+.xterm .xterm-fg-169 { color: var(--xterm-fg-169); }
+.xterm .xterm-fg-169.xterm-dim { color: var(--xterm-fg-169-dim); }
+.xterm .xterm-bg-169 { background-color: var(--xterm-bg-169); }
+.xterm .xterm-fg-170 { color: var(--xterm-fg-170); }
+.xterm .xterm-fg-170.xterm-dim { color: var(--xterm-fg-170-dim); }
+.xterm .xterm-bg-170 { background-color: var(--xterm-bg-170); }
+.xterm .xterm-fg-171 { color: var(--xterm-fg-171); }
+.xterm .xterm-fg-171.xterm-dim { color: var(--xterm-fg-171-dim); }
+.xterm .xterm-bg-171 { background-color: var(--xterm-bg-171); }
+.xterm .xterm-fg-172 { color: var(--xterm-fg-172); }
+.xterm .xterm-fg-172.xterm-dim { color: var(--xterm-fg-172-dim); }
+.xterm .xterm-bg-172 { background-color: var(--xterm-bg-172); }
+.xterm .xterm-fg-173 { color: var(--xterm-fg-173); }
+.xterm .xterm-fg-173.xterm-dim { color: var(--xterm-fg-173-dim); }
+.xterm .xterm-bg-173 { background-color: var(--xterm-bg-173); }
+.xterm .xterm-fg-174 { color: var(--xterm-fg-174); }
+.xterm .xterm-fg-174.xterm-dim { color: var(--xterm-fg-174-dim); }
+.xterm .xterm-bg-174 { background-color: var(--xterm-bg-174); }
+.xterm .xterm-fg-175 { color: var(--xterm-fg-175); }
+.xterm .xterm-fg-175.xterm-dim { color: var(--xterm-fg-175-dim); }
+.xterm .xterm-bg-175 { background-color: var(--xterm-bg-175); }
+.xterm .xterm-fg-176 { color: var(--xterm-fg-176); }
+.xterm .xterm-fg-176.xterm-dim { color: var(--xterm-fg-176-dim); }
+.xterm .xterm-bg-176 { background-color: var(--xterm-bg-176); }
+.xterm .xterm-fg-177 { color: var(--xterm-fg-177); }
+.xterm .xterm-fg-177.xterm-dim { color: var(--xterm-fg-177-dim); }
+.xterm .xterm-bg-177 { background-color: var(--xterm-bg-177); }
+.xterm .xterm-fg-178 { color: var(--xterm-fg-178); }
+.xterm .xterm-fg-178.xterm-dim { color: var(--xterm-fg-178-dim); }
+.xterm .xterm-bg-178 { background-color: var(--xterm-bg-178); }
+.xterm .xterm-fg-179 { color: var(--xterm-fg-179); }
+.xterm .xterm-fg-179.xterm-dim { color: var(--xterm-fg-179-dim); }
+.xterm .xterm-bg-179 { background-color: var(--xterm-bg-179); }
+.xterm .xterm-fg-180 { color: var(--xterm-fg-180); }
+.xterm .xterm-fg-180.xterm-dim { color: var(--xterm-fg-180-dim); }
+.xterm .xterm-bg-180 { background-color: var(--xterm-bg-180); }
+.xterm .xterm-fg-181 { color: var(--xterm-fg-181); }
+.xterm .xterm-fg-181.xterm-dim { color: var(--xterm-fg-181-dim); }
+.xterm .xterm-bg-181 { background-color: var(--xterm-bg-181); }
+.xterm .xterm-fg-182 { color: var(--xterm-fg-182); }
+.xterm .xterm-fg-182.xterm-dim { color: var(--xterm-fg-182-dim); }
+.xterm .xterm-bg-182 { background-color: var(--xterm-bg-182); }
+.xterm .xterm-fg-183 { color: var(--xterm-fg-183); }
+.xterm .xterm-fg-183.xterm-dim { color: var(--xterm-fg-183-dim); }
+.xterm .xterm-bg-183 { background-color: var(--xterm-bg-183); }
+.xterm .xterm-fg-184 { color: var(--xterm-fg-184); }
+.xterm .xterm-fg-184.xterm-dim { color: var(--xterm-fg-184-dim); }
+.xterm .xterm-bg-184 { background-color: var(--xterm-bg-184); }
+.xterm .xterm-fg-185 { color: var(--xterm-fg-185); }
+.xterm .xterm-fg-185.xterm-dim { color: var(--xterm-fg-185-dim); }
+.xterm .xterm-bg-185 { background-color: var(--xterm-bg-185); }
+.xterm .xterm-fg-186 { color: var(--xterm-fg-186); }
+.xterm .xterm-fg-186.xterm-dim { color: var(--xterm-fg-186-dim); }
+.xterm .xterm-bg-186 { background-color: var(--xterm-bg-186); }
+.xterm .xterm-fg-187 { color: var(--xterm-fg-187); }
+.xterm .xterm-fg-187.xterm-dim { color: var(--xterm-fg-187-dim); }
+.xterm .xterm-bg-187 { background-color: var(--xterm-bg-187); }
+.xterm .xterm-fg-188 { color: var(--xterm-fg-188); }
+.xterm .xterm-fg-188.xterm-dim { color: var(--xterm-fg-188-dim); }
+.xterm .xterm-bg-188 { background-color: var(--xterm-bg-188); }
+.xterm .xterm-fg-189 { color: var(--xterm-fg-189); }
+.xterm .xterm-fg-189.xterm-dim { color: var(--xterm-fg-189-dim); }
+.xterm .xterm-bg-189 { background-color: var(--xterm-bg-189); }
+.xterm .xterm-fg-190 { color: var(--xterm-fg-190); }
+.xterm .xterm-fg-190.xterm-dim { color: var(--xterm-fg-190-dim); }
+.xterm .xterm-bg-190 { background-color: var(--xterm-bg-190); }
+.xterm .xterm-fg-191 { color: var(--xterm-fg-191); }
+.xterm .xterm-fg-191.xterm-dim { color: var(--xterm-fg-191-dim); }
+.xterm .xterm-bg-191 { background-color: var(--xterm-bg-191); }
+.xterm .xterm-fg-192 { color: var(--xterm-fg-192); }
+.xterm .xterm-fg-192.xterm-dim { color: var(--xterm-fg-192-dim); }
+.xterm .xterm-bg-192 { background-color: var(--xterm-bg-192); }
+.xterm .xterm-fg-193 { color: var(--xterm-fg-193); }
+.xterm .xterm-fg-193.xterm-dim { color: var(--xterm-fg-193-dim); }
+.xterm .xterm-bg-193 { background-color: var(--xterm-bg-193); }
+.xterm .xterm-fg-194 { color: var(--xterm-fg-194); }
+.xterm .xterm-fg-194.xterm-dim { color: var(--xterm-fg-194-dim); }
+.xterm .xterm-bg-194 { background-color: var(--xterm-bg-194); }
+.xterm .xterm-fg-195 { color: var(--xterm-fg-195); }
+.xterm .xterm-fg-195.xterm-dim { color: var(--xterm-fg-195-dim); }
+.xterm .xterm-bg-195 { background-color: var(--xterm-bg-195); }
+.xterm .xterm-fg-196 { color: var(--xterm-fg-196); }
+.xterm .xterm-fg-196.xterm-dim { color: var(--xterm-fg-196-dim); }
+.xterm .xterm-bg-196 { background-color: var(--xterm-bg-196); }
+.xterm .xterm-fg-197 { color: var(--xterm-fg-197); }
+.xterm .xterm-fg-197.xterm-dim { color: var(--xterm-fg-197-dim); }
+.xterm .xterm-bg-197 { background-color: var(--xterm-bg-197); }
+.xterm .xterm-fg-198 { color: var(--xterm-fg-198); }
+.xterm .xterm-fg-198.xterm-dim { color: var(--xterm-fg-198-dim); }
+.xterm .xterm-bg-198 { background-color: var(--xterm-bg-198); }
+.xterm .xterm-fg-199 { color: var(--xterm-fg-199); }
+.xterm .xterm-fg-199.xterm-dim { color: var(--xterm-fg-199-dim); }
+.xterm .xterm-bg-199 { background-color: var(--xterm-bg-199); }
+.xterm .xterm-fg-200 { color: var(--xterm-fg-200); }
+.xterm .xterm-fg-200.xterm-dim { color: var(--xterm-fg-200-dim); }
+.xterm .xterm-bg-200 { background-color: var(--xterm-bg-200); }
+.xterm .xterm-fg-201 { color: var(--xterm-fg-201); }
+.xterm .xterm-fg-201.xterm-dim { color: var(--xterm-fg-201-dim); }
+.xterm .xterm-bg-201 { background-color: var(--xterm-bg-201); }
+.xterm .xterm-fg-202 { color: var(--xterm-fg-202); }
+.xterm .xterm-fg-202.xterm-dim { color: var(--xterm-fg-202-dim); }
+.xterm .xterm-bg-202 { background-color: var(--xterm-bg-202); }
+.xterm .xterm-fg-203 { color: var(--xterm-fg-203); }
+.xterm .xterm-fg-203.xterm-dim { color: var(--xterm-fg-203-dim); }
+.xterm .xterm-bg-203 { background-color: var(--xterm-bg-203); }
+.xterm .xterm-fg-204 { color: var(--xterm-fg-204); }
+.xterm .xterm-fg-204.xterm-dim { color: var(--xterm-fg-204-dim); }
+.xterm .xterm-bg-204 { background-color: var(--xterm-bg-204); }
+.xterm .xterm-fg-205 { color: var(--xterm-fg-205); }
+.xterm .xterm-fg-205.xterm-dim { color: var(--xterm-fg-205-dim); }
+.xterm .xterm-bg-205 { background-color: var(--xterm-bg-205); }
+.xterm .xterm-fg-206 { color: var(--xterm-fg-206); }
+.xterm .xterm-fg-206.xterm-dim { color: var(--xterm-fg-206-dim); }
+.xterm .xterm-bg-206 { background-color: var(--xterm-bg-206); }
+.xterm .xterm-fg-207 { color: var(--xterm-fg-207); }
+.xterm .xterm-fg-207.xterm-dim { color: var(--xterm-fg-207-dim); }
+.xterm .xterm-bg-207 { background-color: var(--xterm-bg-207); }
+.xterm .xterm-fg-208 { color: var(--xterm-fg-208); }
+.xterm .xterm-fg-208.xterm-dim { color: var(--xterm-fg-208-dim); }
+.xterm .xterm-bg-208 { background-color: var(--xterm-bg-208); }
+.xterm .xterm-fg-209 { color: var(--xterm-fg-209); }
+.xterm .xterm-fg-209.xterm-dim { color: var(--xterm-fg-209-dim); }
+.xterm .xterm-bg-209 { background-color: var(--xterm-bg-209); }
+.xterm .xterm-fg-210 { color: var(--xterm-fg-210); }
+.xterm .xterm-fg-210.xterm-dim { color: var(--xterm-fg-210-dim); }
+.xterm .xterm-bg-210 { background-color: var(--xterm-bg-210); }
+.xterm .xterm-fg-211 { color: var(--xterm-fg-211); }
+.xterm .xterm-fg-211.xterm-dim { color: var(--xterm-fg-211-dim); }
+.xterm .xterm-bg-211 { background-color: var(--xterm-bg-211); }
+.xterm .xterm-fg-212 { color: var(--xterm-fg-212); }
+.xterm .xterm-fg-212.xterm-dim { color: var(--xterm-fg-212-dim); }
+.xterm .xterm-bg-212 { background-color: var(--xterm-bg-212); }
+.xterm .xterm-fg-213 { color: var(--xterm-fg-213); }
+.xterm .xterm-fg-213.xterm-dim { color: var(--xterm-fg-213-dim); }
+.xterm .xterm-bg-213 { background-color: var(--xterm-bg-213); }
+.xterm .xterm-fg-214 { color: var(--xterm-fg-214); }
+.xterm .xterm-fg-214.xterm-dim { color: var(--xterm-fg-214-dim); }
+.xterm .xterm-bg-214 { background-color: var(--xterm-bg-214); }
+.xterm .xterm-fg-215 { color: var(--xterm-fg-215); }
+.xterm .xterm-fg-215.xterm-dim { color: var(--xterm-fg-215-dim); }
+.xterm .xterm-bg-215 { background-color: var(--xterm-bg-215); }
+.xterm .xterm-fg-216 { color: var(--xterm-fg-216); }
+.xterm .xterm-fg-216.xterm-dim { color: var(--xterm-fg-216-dim); }
+.xterm .xterm-bg-216 { background-color: var(--xterm-bg-216); }
+.xterm .xterm-fg-217 { color: var(--xterm-fg-217); }
+.xterm .xterm-fg-217.xterm-dim { color: var(--xterm-fg-217-dim); }
+.xterm .xterm-bg-217 { background-color: var(--xterm-bg-217); }
+.xterm .xterm-fg-218 { color: var(--xterm-fg-218); }
+.xterm .xterm-fg-218.xterm-dim { color: var(--xterm-fg-218-dim); }
+.xterm .xterm-bg-218 { background-color: var(--xterm-bg-218); }
+.xterm .xterm-fg-219 { color: var(--xterm-fg-219); }
+.xterm .xterm-fg-219.xterm-dim { color: var(--xterm-fg-219-dim); }
+.xterm .xterm-bg-219 { background-color: var(--xterm-bg-219); }
+.xterm .xterm-fg-220 { color: var(--xterm-fg-220); }
+.xterm .xterm-fg-220.xterm-dim { color: var(--xterm-fg-220-dim); }
+.xterm .xterm-bg-220 { background-color: var(--xterm-bg-220); }
+.xterm .xterm-fg-221 { color: var(--xterm-fg-221); }
+.xterm .xterm-fg-221.xterm-dim { color: var(--xterm-fg-221-dim); }
+.xterm .xterm-bg-221 { background-color: var(--xterm-bg-221); }
+.xterm .xterm-fg-222 { color: var(--xterm-fg-222); }
+.xterm .xterm-fg-222.xterm-dim { color: var(--xterm-fg-222-dim); }
+.xterm .xterm-bg-222 { background-color: var(--xterm-bg-222); }
+.xterm .xterm-fg-223 { color: var(--xterm-fg-223); }
+.xterm .xterm-fg-223.xterm-dim { color: var(--xterm-fg-223-dim); }
+.xterm .xterm-bg-223 { background-color: var(--xterm-bg-223); }
+.xterm .xterm-fg-224 { color: var(--xterm-fg-224); }
+.xterm .xterm-fg-224.xterm-dim { color: var(--xterm-fg-224-dim); }
+.xterm .xterm-bg-224 { background-color: var(--xterm-bg-224); }
+.xterm .xterm-fg-225 { color: var(--xterm-fg-225); }
+.xterm .xterm-fg-225.xterm-dim { color: var(--xterm-fg-225-dim); }
+.xterm .xterm-bg-225 { background-color: var(--xterm-bg-225); }
+.xterm .xterm-fg-226 { color: var(--xterm-fg-226); }
+.xterm .xterm-fg-226.xterm-dim { color: var(--xterm-fg-226-dim); }
+.xterm .xterm-bg-226 { background-color: var(--xterm-bg-226); }
+.xterm .xterm-fg-227 { color: var(--xterm-fg-227); }
+.xterm .xterm-fg-227.xterm-dim { color: var(--xterm-fg-227-dim); }
+.xterm .xterm-bg-227 { background-color: var(--xterm-bg-227); }
+.xterm .xterm-fg-228 { color: var(--xterm-fg-228); }
+.xterm .xterm-fg-228.xterm-dim { color: var(--xterm-fg-228-dim); }
+.xterm .xterm-bg-228 { background-color: var(--xterm-bg-228); }
+.xterm .xterm-fg-229 { color: var(--xterm-fg-229); }
+.xterm .xterm-fg-229.xterm-dim { color: var(--xterm-fg-229-dim); }
+.xterm .xterm-bg-229 { background-color: var(--xterm-bg-229); }
+.xterm .xterm-fg-230 { color: var(--xterm-fg-230); }
+.xterm .xterm-fg-230.xterm-dim { color: var(--xterm-fg-230-dim); }
+.xterm .xterm-bg-230 { background-color: var(--xterm-bg-230); }
+.xterm .xterm-fg-231 { color: var(--xterm-fg-231); }
+.xterm .xterm-fg-231.xterm-dim { color: var(--xterm-fg-231-dim); }
+.xterm .xterm-bg-231 { background-color: var(--xterm-bg-231); }
+.xterm .xterm-fg-232 { color: var(--xterm-fg-232); }
+.xterm .xterm-fg-232.xterm-dim { color: var(--xterm-fg-232-dim); }
+.xterm .xterm-bg-232 { background-color: var(--xterm-bg-232); }
+.xterm .xterm-fg-233 { color: var(--xterm-fg-233); }
+.xterm .xterm-fg-233.xterm-dim { color: var(--xterm-fg-233-dim); }
+.xterm .xterm-bg-233 { background-color: var(--xterm-bg-233); }
+.xterm .xterm-fg-234 { color: var(--xterm-fg-234); }
+.xterm .xterm-fg-234.xterm-dim { color: var(--xterm-fg-234-dim); }
+.xterm .xterm-bg-234 { background-color: var(--xterm-bg-234); }
+.xterm .xterm-fg-235 { color: var(--xterm-fg-235); }
+.xterm .xterm-fg-235.xterm-dim { color: var(--xterm-fg-235-dim); }
+.xterm .xterm-bg-235 { background-color: var(--xterm-bg-235); }
+.xterm .xterm-fg-236 { color: var(--xterm-fg-236); }
+.xterm .xterm-fg-236.xterm-dim { color: var(--xterm-fg-236-dim); }
+.xterm .xterm-bg-236 { background-color: var(--xterm-bg-236); }
+.xterm .xterm-fg-237 { color: var(--xterm-fg-237); }
+.xterm .xterm-fg-237.xterm-dim { color: var(--xterm-fg-237-dim); }
+.xterm .xterm-bg-237 { background-color: var(--xterm-bg-237); }
+.xterm .xterm-fg-238 { color: var(--xterm-fg-238); }
+.xterm .xterm-fg-238.xterm-dim { color: var(--xterm-fg-238-dim); }
+.xterm .xterm-bg-238 { background-color: var(--xterm-bg-238); }
+.xterm .xterm-fg-239 { color: var(--xterm-fg-239); }
+.xterm .xterm-fg-239.xterm-dim { color: var(--xterm-fg-239-dim); }
+.xterm .xterm-bg-239 { background-color: var(--xterm-bg-239); }
+.xterm .xterm-fg-240 { color: var(--xterm-fg-240); }
+.xterm .xterm-fg-240.xterm-dim { color: var(--xterm-fg-240-dim); }
+.xterm .xterm-bg-240 { background-color: var(--xterm-bg-240); }
+.xterm .xterm-fg-241 { color: var(--xterm-fg-241); }
+.xterm .xterm-fg-241.xterm-dim { color: var(--xterm-fg-241-dim); }
+.xterm .xterm-bg-241 { background-color: var(--xterm-bg-241); }
+.xterm .xterm-fg-242 { color: var(--xterm-fg-242); }
+.xterm .xterm-fg-242.xterm-dim { color: var(--xterm-fg-242-dim); }
+.xterm .xterm-bg-242 { background-color: var(--xterm-bg-242); }
+.xterm .xterm-fg-243 { color: var(--xterm-fg-243); }
+.xterm .xterm-fg-243.xterm-dim { color: var(--xterm-fg-243-dim); }
+.xterm .xterm-bg-243 { background-color: var(--xterm-bg-243); }
+.xterm .xterm-fg-244 { color: var(--xterm-fg-244); }
+.xterm .xterm-fg-244.xterm-dim { color: var(--xterm-fg-244-dim); }
+.xterm .xterm-bg-244 { background-color: var(--xterm-bg-244); }
+.xterm .xterm-fg-245 { color: var(--xterm-fg-245); }
+.xterm .xterm-fg-245.xterm-dim { color: var(--xterm-fg-245-dim); }
+.xterm .xterm-bg-245 { background-color: var(--xterm-bg-245); }
+.xterm .xterm-fg-246 { color: var(--xterm-fg-246); }
+.xterm .xterm-fg-246.xterm-dim { color: var(--xterm-fg-246-dim); }
+.xterm .xterm-bg-246 { background-color: var(--xterm-bg-246); }
+.xterm .xterm-fg-247 { color: var(--xterm-fg-247); }
+.xterm .xterm-fg-247.xterm-dim { color: var(--xterm-fg-247-dim); }
+.xterm .xterm-bg-247 { background-color: var(--xterm-bg-247); }
+.xterm .xterm-fg-248 { color: var(--xterm-fg-248); }
+.xterm .xterm-fg-248.xterm-dim { color: var(--xterm-fg-248-dim); }
+.xterm .xterm-bg-248 { background-color: var(--xterm-bg-248); }
+.xterm .xterm-fg-249 { color: var(--xterm-fg-249); }
+.xterm .xterm-fg-249.xterm-dim { color: var(--xterm-fg-249-dim); }
+.xterm .xterm-bg-249 { background-color: var(--xterm-bg-249); }
+.xterm .xterm-fg-250 { color: var(--xterm-fg-250); }
+.xterm .xterm-fg-250.xterm-dim { color: var(--xterm-fg-250-dim); }
+.xterm .xterm-bg-250 { background-color: var(--xterm-bg-250); }
+.xterm .xterm-fg-251 { color: var(--xterm-fg-251); }
+.xterm .xterm-fg-251.xterm-dim { color: var(--xterm-fg-251-dim); }
+.xterm .xterm-bg-251 { background-color: var(--xterm-bg-251); }
+.xterm .xterm-fg-252 { color: var(--xterm-fg-252); }
+.xterm .xterm-fg-252.xterm-dim { color: var(--xterm-fg-252-dim); }
+.xterm .xterm-bg-252 { background-color: var(--xterm-bg-252); }
+.xterm .xterm-fg-253 { color: var(--xterm-fg-253); }
+.xterm .xterm-fg-253.xterm-dim { color: var(--xterm-fg-253-dim); }
+.xterm .xterm-bg-253 { background-color: var(--xterm-bg-253); }
+.xterm .xterm-fg-254 { color: var(--xterm-fg-254); }
+.xterm .xterm-fg-254.xterm-dim { color: var(--xterm-fg-254-dim); }
+.xterm .xterm-bg-254 { background-color: var(--xterm-bg-254); }
+.xterm .xterm-fg-255 { color: var(--xterm-fg-255); }
+.xterm .xterm-fg-255.xterm-dim { color: var(--xterm-fg-255-dim); }
+.xterm .xterm-bg-255 { background-color: var(--xterm-bg-255); }
+.xterm .xterm-fg-257 { color: var(--xterm-fg-257); }
+.xterm .xterm-fg-257.xterm-dim { color: var(--xterm-fg-257-dim); }
+.xterm .xterm-bg-257 { background-color: var(--xterm-bg-257); }
