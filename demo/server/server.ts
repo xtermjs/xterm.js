@@ -41,6 +41,11 @@ function startServer(): void {
     res.sendFile(demoRoot + '/test.html');
   });
 
+  app.get('/csp', (req, res) => {
+    res.setHeader('Content-Security-Policy', 'style-src \'self\'');
+    res.sendFile(demoRoot + '/csp.html');
+  });
+
   app.get('/index.css', (req, res) => {
     res.sendFile(demoRoot + '/index.css');
   });
@@ -48,6 +53,7 @@ function startServer(): void {
   app.use('/fonts', express.static(demoRoot + '/fonts'));
 
   app.use('/dist', express.static(demoRoot + '/dist'));
+  app.use('/lib', express.static(demoRoot + '/../lib'));
   app.use('/src', express.static(demoRoot + '/src'));
 
   app.post('/terminals', (req, res) => {

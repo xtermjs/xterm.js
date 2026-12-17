@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+  <head>
+    <title>xterm.js CSP test fixture</title>
+    <link rel="stylesheet" href="/xterm.css" />
+  </head>
+  <body>
+    <script type="module">
+      import { Terminal } from '/lib/xterm.mjs';
+      window.Terminal = Terminal;
+      window.cspViolations = [];
+      document.addEventListener('securitypolicyviolation', e => window.cspViolations.push(e.violatedDirective));
+    </script>
+  </body>
+</html>

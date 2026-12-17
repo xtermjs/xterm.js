@@ -3,7 +3,7 @@
  * @license MIT
  */
 
-import { DomRendererRowFactory, RowCss } from './DomRendererRowFactory';
+import { DomRendererRowFactory } from './DomRendererRowFactory';
 import { WidthCache } from './WidthCache';
 import { INVERTED_DEFAULT_COLOR, RendererConstants } from '../shared/Constants';
 import { createRenderDimensions } from '../shared/RendererUtils';
@@ -11,7 +11,7 @@ import { createSelectionRenderModel } from '../shared/SelectionRenderModel';
 import { TextBlinkStateManager } from '../shared/TextBlinkStateManager';
 import { IRenderDimensions, IRenderer, IRequestRedrawEvent, ISelectionRenderModel } from '../shared/Types';
 import { ICharSizeService, ICoreBrowserService, IThemeService } from '../../services/Services';
-import { ILinkifier2, ILinkifierEvent, ITerminal, ReadonlyColorSet } from '../../Types';
+import { ILinkifier2, ILinkifierEvent, ITerminal } from '../../Types';
 import { color } from '../../../common/Color';
 import { Disposable, toDisposable } from '../../../common/Lifecycle';
 import { IBufferService, ICoreService, IInstantiationService, IOptionsService } from '../../../common/services/Services';
@@ -22,8 +22,6 @@ import { addDisposableListener } from '../../Dom';
 const enum Constants {
   TERMINAL_CLASS_PREFIX = 'xterm-dom-renderer-owner-',
   ROW_CONTAINER_CLASS = 'xterm-rows',
-  FG_CLASS_PREFIX = 'xterm-fg-',
-  BG_CLASS_PREFIX = 'xterm-bg-',
   FOCUS_CLASS = 'xterm-focus',
   SELECTION_CLASS = 'xterm-selection',
   CURSOR_BLINK_IDLE_CLASS = 'xterm-cursor-blink-idle'
@@ -40,8 +38,6 @@ export class DomRenderer extends Disposable implements IRenderer {
   private _rowFactory: DomRendererRowFactory;
   private _terminalClass: number = nextTerminalId++;
 
-  private _themeStyleElement!: HTMLStyleElement;
-  private _dimensionsStyleElement!: HTMLStyleElement;
   private _rowContainer: HTMLElement;
   private _rowElements: HTMLElement[] = [];
   private _selectionContainer: HTMLElement;
@@ -54,6 +50,7 @@ export class DomRenderer extends Disposable implements IRenderer {
   private _textBlinkStateManager: TextBlinkStateManager;
   private _rowHasBlinkingCells: boolean[] = [];
   private _rowHasBlinkingCellsCount: number = 0;
+  private readonly _cssVariables = new Set<string>();
 
   public dimensions: IRenderDimensions;
 
@@ -92,8 +89,8 @@ export class DomRenderer extends Disposable implements IRenderer {
     this._updateDimensions();
     this._register(this._optionsService.onOptionChange(() => this._handleOptionsChanged()));
 
-    this._register(this._themeService.onChangeColors(e => this._injectCss(e)));
-    this._injectCss(this._themeService.colors);
+    this._register(this._themeService.onChangeColors(() => this._applyCssVariables()));
+    this._applyCssVariables();
 
     this._rowFactory = instantiationService.createInstance(DomRendererRowFactory, document);
 
@@ -121,8 +118,9 @@ export class DomRenderer extends Disposable implements IRenderer {
       this._rowContainer.remove();
       this._selectionContainer.remove();
       this._widthCache.dispose();
-      this._themeStyleElement.remove();
-      this._dimensionsStyleElement.remove();
+      for (const name of this._cssVariables) {
+        this._element.style.removeProperty(name);
+      }
     }));
 
     this._widthCache = new WidthCache();
@@ -159,160 +157,43 @@ export class DomRenderer extends Disposable implements IRenderer {
       element.style.overflowY = 'visible';
     }
 
-    if (!this._dimensionsStyleElement) {
-      this._dimensionsStyleElement = this._document.createElement('style');
-      this._screenElement.appendChild(this._dimensionsStyleElement);
-    }
-
-    const styles =
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} span {` +
-      ` display: inline-block;` +   // TODO: find workaround for inline-block (creates ~20% render penalty)
-      ` height: 100%;` +
-      ` vertical-align: top;` +
-      `}`;
-
-    this._dimensionsStyleElement.textContent = styles;
-
     this._selectionContainer.style.height = this._viewportElement.style.height;
     this._screenElement.style.width = `${this.dimensions.css.canvas.width}px`;
     this._screenElement.style.height = `${this.dimensions.css.canvas.height}px`;
   }
 
-  private _injectCss(colors: ReadonlyColorSet): void {
-    if (!this._themeStyleElement) {
-      this._themeStyleElement = this._document.createElement('style');
-      this._screenElement.appendChild(this._themeStyleElement);
-    }
-
-    // Base CSS
-    let styles =
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} {` +
-      // Disabling pointer events circumvents a browser behavior that prevents `click` events from
-      // being delivered if the target element is replaced during the click. This happened due to
-      // refresh() being called during the mousedown handler to start a selection.
-      ` pointer-events: none;` +
-      ` color: ${colors.foreground.css};` +
-      `}`;
-    styles +=
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS}, ${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} span {` +
-      ` font-family: ${this._optionsService.rawOptions.fontFamily};` +
-      ` font-size: ${this._optionsService.rawOptions.fontSize}px;` +
-      ` font-kerning: none;` +
-      ` white-space: pre` +
-      `}`;
-    styles +=
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .xterm-dim {` +
-      ` color: ${color.multiplyOpacity(colors.foreground, 0.5).css};` +
-      `}`;
-    // Text styles
-    styles +=
-      `${this._terminalSelector} span:not(.${RowCss.BOLD_CLASS}) {` +
-      ` font-weight: ${this._optionsService.rawOptions.fontWeight};` +
-      `}` +
-      `${this._terminalSelector} span.${RowCss.BOLD_CLASS} {` +
-      ` font-weight: ${this._optionsService.rawOptions.fontWeightBold};` +
-      `}` +
-      `${this._terminalSelector} span.${RowCss.ITALIC_CLASS} {` +
-      ` font-style: italic;` +
-      `}` +
-      `${this._terminalSelector} span.${RowCss.BLINK_HIDDEN_CLASS} {` +
-      ` visibility: hidden;` +
-      `}`;
-    // Blink animation
-    const blinkAnimationUnderlineId = `blink_underline_${this._terminalClass}`;
-    const blinkAnimationBarId = `blink_bar_${this._terminalClass}`;
-    const blinkAnimationBlockId = `blink_block_${this._terminalClass}`;
-    styles +=
-      `@keyframes ${blinkAnimationUnderlineId} {` +
-      ` 50% {` +
-      `  border-bottom-style: hidden;` +
-      ` }` +
-      `}`;
-    styles +=
-      `@keyframes ${blinkAnimationBarId} {` +
-      ` 50% {` +
-      `  box-shadow: none;` +
-      ` }` +
-      `}`;
-    styles +=
-      `@keyframes ${blinkAnimationBlockId} {` +
-      ` 0% {` +
-      `  background-color: ${colors.cursor.css};` +
-      `  color: ${colors.cursorAccent.css};` +
-      ` }` +
-      ` 50% {` +
-      `  background-color: inherit;` +
-      `  color: ${colors.cursor.css};` +
-      ` }` +
-      `}`;
-    // Cursor
-    styles +=
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS}.${Constants.FOCUS_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_BLINK_CLASS}.${RowCss.CURSOR_STYLE_UNDERLINE_CLASS} {` +
-      ` animation: ${blinkAnimationUnderlineId} 1s step-end infinite;` +
-      `}` +
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS}.${Constants.FOCUS_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_BLINK_CLASS}.${RowCss.CURSOR_STYLE_BAR_CLASS} {` +
-      ` animation: ${blinkAnimationBarId} 1s step-end infinite;` +
-      `}` +
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS}.${Constants.FOCUS_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_BLINK_CLASS}.${RowCss.CURSOR_STYLE_BLOCK_CLASS} {` +
-      ` animation: ${blinkAnimationBlockId} 1s step-end infinite;` +
-      `}` +
-      // Disable cursor blinking when idle
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS}.${Constants.CURSOR_BLINK_IDLE_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_BLINK_CLASS} {` +
-      ` animation: none !important;` +
-      `}` +
-      // !important helps fix an issue where the cursor will not render on top of the selection,
-      // however it's very hard to fix this issue and retain the blink animation without the use of
-      // !important. So this edge case fails when cursor blink is on.
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_BLOCK_CLASS} {` +
-      ` background-color: ${colors.cursor.css};` +
-      ` color: ${colors.cursorAccent.css};` +
-      `}` +
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_BLOCK_CLASS}:not(.${RowCss.CURSOR_BLINK_CLASS}) {` +
-      ` background-color: ${colors.cursor.css} !important;` +
-      ` color: ${colors.cursorAccent.css} !important;` +
-      `}` +
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_OUTLINE_CLASS} {` +
-      ` outline: 1px solid ${colors.cursor.css};` +
-      ` outline-offset: -1px;` +
-      `}` +
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_BAR_CLASS} {` +
-      ` box-shadow: ${this._optionsService.rawOptions.cursorWidth}px 0 0 ${colors.cursor.css} inset;` +
-      `}` +
-      `${this._terminalSelector} .${Constants.ROW_CONTAINER_CLASS} .${RowCss.CURSOR_CLASS}.${RowCss.CURSOR_STYLE_UNDERLINE_CLASS} {` +
-      ` border-bottom: 1px ${colors.cursor.css};` +
-      ` border-bottom-style: solid;` +
-      ` height: calc(100% - 1px);` +
-      `}`;
-    // Selection
-    styles +=
-      `${this._terminalSelector} .${Constants.SELECTION_CLASS} {` +
-      ` position: absolute;` +
-      ` top: 0;` +
-      ` left: 0;` +
-      ` z-index: 1;` +
-      ` pointer-events: none;` +
-      `}` +
-      `${this._terminalSelector}.focus .${Constants.SELECTION_CLASS} div {` +
-      ` position: absolute;` +
-      ` background-color: ${colors.selectionBackgroundOpaque.css};` +
-      `}` +
-      `${this._terminalSelector} .${Constants.SELECTION_CLASS} div {` +
-      ` position: absolute;` +
-      ` background-color: ${colors.selectionInactiveBackgroundOpaque.css};` +
-      `}`;
-    // Colors
+  /**
+   * Sets the custom properties read by the DOM renderer rules in xterm.css. Injecting a <style>
+   * element instead would be blocked by a style-src 'self' Content-Security-Policy.
+   */
+  private _applyCssVariables(): void {
+    const colors = this._themeService.colors;
+    const options = this._optionsService.rawOptions;
+    const opaqueBackground = color.opaque(colors.background);
+    this._setCssVariable('--xterm-foreground', colors.foreground.css);
+    this._setCssVariable('--xterm-foreground-dim', color.multiplyOpacity(colors.foreground, 0.5).css);
+    this._setCssVariable('--xterm-cursor', colors.cursor.css);
+    this._setCssVariable('--xterm-cursor-accent', colors.cursorAccent.css);
+    this._setCssVariable('--xterm-cursor-width', `${options.cursorWidth}px`);
+    this._setCssVariable('--xterm-selection', colors.selectionBackgroundOpaque.css);
+    this._setCssVariable('--xterm-selection-inactive', colors.selectionInactiveBackgroundOpaque.css);
+    this._setCssVariable('--xterm-font-family', options.fontFamily);
+    this._setCssVariable('--xterm-font-size', `${options.fontSize}px`);
+    this._setCssVariable('--xterm-font-weight', `${options.fontWeight}`);
+    this._setCssVariable('--xterm-font-weight-bold', `${options.fontWeightBold}`);
     for (const [i, c] of colors.ansi.entries()) {
-      styles +=
-        `${this._terminalSelector} .${Constants.FG_CLASS_PREFIX}${i} { color: ${c.css}; }` +
-        `${this._terminalSelector} .${Constants.FG_CLASS_PREFIX}${i}.${RowCss.DIM_CLASS} { color: ${color.multiplyOpacity(c, 0.5).css}; }` +
-        `${this._terminalSelector} .${Constants.BG_CLASS_PREFIX}${i} { background-color: ${c.css}; }`;
+      this._setCssVariable(`--xterm-fg-${i}`, c.css);
+      this._setCssVariable(`--xterm-fg-${i}-dim`, color.multiplyOpacity(c, 0.5).css);
+      this._setCssVariable(`--xterm-bg-${i}`, c.css);
     }
-    styles +=
-      `${this._terminalSelector} .${Constants.FG_CLASS_PREFIX}${INVERTED_DEFAULT_COLOR} { color: ${color.opaque(colors.background).css}; }` +
-      `${this._terminalSelector} .${Constants.FG_CLASS_PREFIX}${INVERTED_DEFAULT_COLOR}.${RowCss.DIM_CLASS} { color: ${color.multiplyOpacity(color.opaque(colors.background), 0.5).css}; }` +
-      `${this._terminalSelector} .${Constants.BG_CLASS_PREFIX}${INVERTED_DEFAULT_COLOR} { background-color: ${colors.foreground.css}; }`;
+    this._setCssVariable(`--xterm-fg-${INVERTED_DEFAULT_COLOR}`, opaqueBackground.css);
+    this._setCssVariable(`--xterm-fg-${INVERTED_DEFAULT_COLOR}-dim`, color.multiplyOpacity(opaqueBackground, 0.5).css);
+    this._setCssVariable(`--xterm-bg-${INVERTED_DEFAULT_COLOR}`, colors.foreground.css);
+  }
 
-    this._themeStyleElement.textContent = styles;
+  private _setCssVariable(name: string, value: string): void {
+    this._element.style.setProperty(name, value);
+    this._cssVariables.add(name);
   }
 
   /**
@@ -495,7 +376,7 @@ export class DomRenderer extends Disposable implements IRenderer {
     // Force a refresh
     this._updateDimensions();
     // Refresh CSS
-    this._injectCss(this._themeService.colors);
+    this._applyCssVariables();
     // update spacing cache
     this._widthCache.setFont(
       this._optionsService.rawOptions.fontFamily,
@@ -566,10 +447,6 @@ export class DomRenderer extends Disposable implements IRenderer {
       this._setRowBlinkState(y, rowInfo.hasBlinkingCells);
     }
     this._updateTextBlinkState();
-  }
-
-  private get _terminalSelector(): string {
-    return `.${Constants.TERMINAL_CLASS_PREFIX}${this._terminalClass}`;
   }
 
   private _handleLinkHover(e: ILinkifierEvent): void {

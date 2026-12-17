@@ -411,7 +411,7 @@ export class DomRendererRowFactory {
           break;
         case Attributes.CM_RGB:
           resolvedBg = channels.toColor(bg >> 16, bg >> 8 & 0xFF, bg & 0xFF);
-          this._addStyle(charElement, `background-color:#${(bg >>> 0).toString(16).padStart(6, '0')}`);
+          charElement.style.backgroundColor = `#${(bg >>> 0).toString(16).padStart(6, '0')}`;
           break;
         case Attributes.CM_DEFAULT:
         default:
@@ -448,7 +448,7 @@ export class DomRendererRowFactory {
             (fg      ) & 0xFF
           );
           if (!this._applyMinimumContrast(charElement, resolvedBg, color, cell, bgOverride, fgOverride)) {
-            this._addStyle(charElement, `color:#${fg.toString(16).padStart(6, '0')}`);
+            charElement.style.color = `#${fg.toString(16).padStart(6, '0')}`;
           }
           break;
         case Attributes.CM_DEFAULT:
@@ -513,7 +513,7 @@ export class DomRendererRowFactory {
     }
 
     if (adjustedColor) {
-      this._addStyle(element, `color:${adjustedColor.css}`);
+      element.style.color = adjustedColor.css;
       return true;
     }
 
@@ -525,10 +525,6 @@ export class DomRendererRowFactory {
       return this._themeService.colors.halfContrastCache;
     }
     return this._themeService.colors.contrastCache;
-  }
-
-  private _addStyle(element: HTMLElement, style: string): void {
-    element.setAttribute('style', `${element.getAttribute('style') || ''}${style};`);
   }
 
   private _isCellInSelection(x: number, y: number): boolean {
