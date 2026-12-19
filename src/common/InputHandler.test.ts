@@ -674,6 +674,19 @@ describe('InputHandler', () => {
       assert.strictEqual(bufferService.buffer.translateBufferLineToString(0, true), 'a');
       assert.strictEqual(bufferService.buffer.x, 1);
     });
+    it('should clamp REP to the buffer capacity', async () => {
+      const capacity = bufferService.buffer.lines.maxLength * bufferService.cols;
+      await inputHandler.parseP('a');
+      let repeated = 0;
+      const print = inputHandler.print.bind(inputHandler);
+      inputHandler.print = (data: Uint32Array, start: number, end: number): void => {
+        repeated += end - start;
+        print(data, start, end);
+      };
+      await inputHandler.parseP(`\x1b[${capacity * 2}b`);
+      assert.ok(repeated > 0);
+      assert.isAtMost(repeated, capacity);
+    });
     it('should clear cells to the right on early wrap-around', async () => {
       bufferService.resize(5, 5);
       optionsService.options.scrollback = 1;
