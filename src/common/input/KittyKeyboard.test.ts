@@ -330,6 +330,21 @@ describe('KittyKeyboard', () => {
         const result = kitty.evaluate(createEvent({ key: 'F24' }), flags);
         assert.strictEqual(result.key, '\x1b[57387u');
       });
+
+      it('F25 → CSI 57388 u', () => {
+        const result = kitty.evaluate(createEvent({ key: 'F25' }), flags);
+        assert.strictEqual(result.key, '\x1b[57388u');
+      });
+
+      it('F26 → CSI 57389 u', () => {
+        const result = kitty.evaluate(createEvent({ key: 'F26' }), flags);
+        assert.strictEqual(result.key, '\x1b[57389u');
+      });
+
+      it('F35 → CSI 57398 u', () => {
+        const result = kitty.evaluate(createEvent({ key: 'F35' }), flags);
+        assert.strictEqual(result.key, '\x1b[57398u');
+      });
     });
 
     describe('numpad keys (Private Use Area)', () => {
