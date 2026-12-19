@@ -527,6 +527,18 @@ export class Buffer extends Disposable implements IBuffer {
         }
       }
 
+      // Groups above the point where the buffer was filled are trimmed away entirely and were not
+      // visited by the loop above, but their lines are included in the trim amount below, so they
+      // still need insert events or the markers below them will be shifted too far up.
+      while (nextToInsert) {
+        insertEvents.push({
+          index: nextToInsert.start - countInsertedSoFar,
+          amount: nextToInsert.newLines.length
+        });
+        countInsertedSoFar += nextToInsert.newLines.length;
+        nextToInsert = toInsert[++nextToInsertIndex];
+      }
+
       // Update markers
       let insertCountEmitted = 0;
       for (let i = insertEvents.length - 1; i >= 0; i--) {
