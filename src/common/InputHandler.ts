@@ -3025,7 +3025,9 @@ export class InputHandler extends Disposable implements IInputHandler {
     this._charsetService.setgLevel(this._activeBuffer.savedGlevel);
     this._coreService.decPrivateModes.origin = this._activeBuffer.savedOriginMode;
     this._coreService.decPrivateModes.wraparound = this._activeBuffer.savedWraparoundMode;
-    this._restrictCursor();
+    // Allow x to stay at cols to keep a pending wrap (DECSC saves it), restrictCursor
+    // still clamps it after a resize.
+    this._restrictCursor(this._bufferService.cols);
     return true;
   }
 
