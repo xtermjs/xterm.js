@@ -606,6 +606,34 @@ describe('Buffer', () => {
         assert.equal(secondMarker.line, 1, 'second marker should be restored');
         assert.equal(thirdMarker.line, 2, 'third marker should be restored');
       });
+      it('should not shift markers too far when reflowing trims whole wrapped lines from the top', () => {
+        buffer.fillViewportRows();
+        optionsService.options.scrollback = 1;
+        buffer.resize(10, 3);
+        for (let y = 0; y < 3; y++) {
+          for (let i = 0; i < 10; i++) {
+            const char = String.fromCharCode('a'.charCodeAt(0) + y);
+            buffer.lines.get(y)!.set(i, [0, char, 1, char.charCodeAt(0)]);
+          }
+        }
+        buffer.y = 2;
+        const firstMarker = buffer.addMarker(0);
+        const secondMarker = buffer.addMarker(1);
+        const thirdMarker = buffer.addMarker(2);
+        // The first two lines wrap into 5 rows each at 2 columns, which is more than the buffer can
+        // hold with 1 line of scrollback, so the whole first line is trimmed along with part of the
+        // second.
+        buffer.resize(2, 3);
+        assert.equal(buffer.lines.length, 4);
+        assert.equal(buffer.lines.get(0)!.translateToString(), 'bb');
+        assert.equal(buffer.lines.get(1)!.translateToString(), 'bb');
+        assert.equal(buffer.lines.get(2)!.translateToString(), 'bb');
+        assert.equal(buffer.lines.get(3)!.translateToString(), 'cc');
+        assert.equal(firstMarker.isDisposed, true);
+        assert.equal(secondMarker.isDisposed, true);
+        assert.equal(thirdMarker.isDisposed, false, 'third marker is still in the buffer');
+        assert.equal(thirdMarker.line, 3, 'third marker should still be on the line it was on');
+      });
       it('should correctly reflow wrapped lines that end in 0 space (via tab char)', () => {
         buffer.fillViewportRows();
         buffer.resize(4, 10);
