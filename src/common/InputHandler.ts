@@ -1657,12 +1657,20 @@ export class InputHandler extends Disposable implements IInputHandler {
     if (!joinState) {
       return true;
     }
-    // call print to insert the chars and handle correct wrapping
-    const length = params.params[0] || 1;
     const chWidth = UnicodeService.extractWidth(joinState);
     const x = this._activeBuffer.x - chWidth;
     const bufferRow = this._activeBuffer.lines.get(this._activeBuffer.ybase + this._activeBuffer.y)!;
     const text = bufferRow.getString(x);
+    // Clamp the repeat count to what the buffer can hold. Anything beyond that only scrolls
+    // out content that gets trimmed anyway, while huge counts (up to 2^31 - 1 from CSI b)
+    // stall the parser and can exhaust memory. text.length also bounds the scratch array,
+    // which holds one entry per UTF-16 unit of the repeated grapheme cluster.
+    const maxCells = this._activeBuffer.lines.maxLength * this._bufferService.cols;
+    const length = Math.min(
+      params.params[0] || 1,
+      Math.max(1, Math.floor(maxCells / Math.max(chWidth, text.length, 1)))
+    );
+    // call print to insert the chars and handle correct wrapping
     const data = new Uint32Array(text.length * length);
     let idata = 0;
     for (let itext = 0; itext < text.length;) {
