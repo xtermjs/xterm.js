@@ -20,6 +20,7 @@ function testEvaluateKeyboardEvent(partialEvent: {
   applicationCursorMode?: boolean;
   isMac?: boolean;
   macOptionIsMeta?: boolean;
+  backarrowKeyMode?: boolean;
 } = {}): IKeyboardResult {
   const event: IKeyboardEvent = {
     altKey: partialEvent.altKey || false,
@@ -34,9 +35,10 @@ function testEvaluateKeyboardEvent(partialEvent: {
   const options = {
     applicationCursorMode: partialOptions.applicationCursorMode || false,
     isMac: partialOptions.isMac || false,
-    macOptionIsMeta: partialOptions.macOptionIsMeta || false
+    macOptionIsMeta: partialOptions.macOptionIsMeta || false,
+    backarrowKeyMode: partialOptions.backarrowKeyMode || false
   };
-  return evaluateKeyboardEvent(event, options.applicationCursorMode, options.isMac, options.macOptionIsMeta);
+  return evaluateKeyboardEvent(event, options.applicationCursorMode, options.isMac, options.macOptionIsMeta, options.backarrowKeyMode);
 }
 
 describe('Keyboard', () => {
@@ -114,6 +116,12 @@ describe('Keyboard', () => {
     });
     it('should return \\x1b\\x08 for ctrl+alt+backspace', () => {
       assert.equal(testEvaluateKeyboardEvent({ ctrlKey: true, altKey: true, keyCode: 8 }).key, '\x1b\x08');
+    });
+    it('should swap backspace and ctrl+backspace with DECBKM set', () => {
+      assert.equal(testEvaluateKeyboardEvent({ keyCode: 8 }, { backarrowKeyMode: true }).key, '\x08');
+      assert.equal(testEvaluateKeyboardEvent({ ctrlKey: true, keyCode: 8 }, { backarrowKeyMode: true }).key, '\x7f');
+      assert.equal(testEvaluateKeyboardEvent({ altKey: true, keyCode: 8 }, { backarrowKeyMode: true }).key, '\x1b\x08');
+      assert.equal(testEvaluateKeyboardEvent({ ctrlKey: true, altKey: true, keyCode: 8 }, { backarrowKeyMode: true }).key, '\x1b\x7f');
     });
     it('should return \\x1b[3;2~ for shift+delete', () => {
       assert.equal(testEvaluateKeyboardEvent({ shiftKey: true, keyCode: 46 }).key, '\x1b[3;2~');

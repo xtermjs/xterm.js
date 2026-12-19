@@ -39,7 +39,8 @@ export function evaluateKeyboardEvent(
   ev: IKeyboardEvent,
   applicationCursorMode: boolean,
   isMac: boolean,
-  macOptionIsMeta: boolean
+  macOptionIsMeta: boolean,
+  backarrowKeyMode: boolean
 ): IKeyboardResult {
   const result: IKeyboardResult = {
     type: KeyboardResultType.SEND_KEY,
@@ -82,8 +83,8 @@ export function evaluateKeyboardEvent(
       }
       break;
     case 8:
-      // backspace
-      result.key = ev.ctrlKey ? '\b' : C0.DEL; // ^H or ^?
+      // backspace, DECBKM (mode 67) swaps the default ^H/^? mapping
+      result.key = ev.ctrlKey !== backarrowKeyMode ? '\b' : C0.DEL; // ^H or ^?
       if (ev.altKey) {
         result.key = C0.ESC + result.key;
       }
