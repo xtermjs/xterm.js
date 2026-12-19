@@ -775,6 +775,34 @@ describe('Buffer', () => {
         assert.equal(buffer.lines.get(3)!.translateToString(true), '语汉语');
       });
 
+      it('should not overwrite the bottom of the buffer when reflowing overflows a rotated buffer', () => {
+        buffer.fillViewportRows();
+        optionsService.options.scrollback = 1;
+        buffer.resize(10, 3);
+        // Fill the list and push once more so its storage is rotated (startIndex !== 0)
+        buffer.lines.push(buffer.getBlankLine(DEFAULT_ATTR_DATA));
+        buffer.lines.push(buffer.getBlankLine(DEFAULT_ATTR_DATA));
+        assert.equal(buffer.lines.length, 4);
+        buffer.ybase = 1;
+        buffer.ydisp = 1;
+        buffer.y = 2;
+        for (let y = 0; y < 4; y++) {
+          for (let i = 0; i < 10; i++) {
+            const char = String.fromCharCode('a'.charCodeAt(0) + y);
+            buffer.lines.get(y)!.set(i, [0, char, 1, char.charCodeAt(0)]);
+          }
+        }
+        // Lines 'a', 'b' and 'c' wrap into 5 rows each at 2 columns. Only the last 3 rows of 'c' fit
+        // above the cursor line ('d', which is not reflowed), the rest are trimmed.
+        buffer.resize(2, 3);
+        assert.equal(buffer.lines.length, 4);
+        assert.equal(buffer.lines.get(0)!.translateToString(), 'cc');
+        assert.equal(buffer.lines.get(1)!.translateToString(), 'cc');
+        assert.equal(buffer.lines.get(2)!.translateToString(), 'cc');
+        assert.equal(buffer.lines.get(3)!.translateToString(), 'dd');
+        assert.equal(buffer.lines.get(3)!.isWrapped, false);
+      });
+
       describe('reflowLarger cases', () => {
         beforeEach(() => {
           // Setup buffer state:

@@ -510,7 +510,12 @@ export class Buffer extends Disposable implements IBuffer {
         if (nextToInsert && nextToInsert.start > originalLineIndex + countInsertedSoFar) {
           // Insert extra lines here, adjusting i as needed
           for (let nextI = nextToInsert.newLines.length - 1; nextI >= 0; nextI--) {
-            this.lines.set(i--, nextToInsert.newLines[nextI]);
+            // The lines that don't fit are trimmed, don't write them with a negative index as that
+            // wraps around to the end of the circular list
+            if (i >= 0) {
+              this.lines.set(i, nextToInsert.newLines[nextI]);
+            }
+            i--;
           }
           i++;
 
