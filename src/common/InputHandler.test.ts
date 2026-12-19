@@ -222,6 +222,18 @@ describe('InputHandler', () => {
       await inputHandler.parseP('\x1b8');
       assert.equal(coreService.decPrivateModes.wraparound, false);
     });
+    it('should save and restore pending wrap', async () => {
+      bufferService.resize(5, 5);
+      // Fill the row, the cursor stays at the right margin with a pending wrap.
+      await inputHandler.parseP('abcde');
+      await inputHandler.parseP('\x1b7');
+      await inputHandler.parseP('\x1b[1;1H');
+      await inputHandler.parseP('X');
+      // The restored pending wrap makes the next char wrap instead of overwriting the last cell.
+      await inputHandler.parseP('\x1b8');
+      await inputHandler.parseP('Y');
+      assert.deepEqual(getLines(bufferService, 2), ['Xbcde', 'Y']);
+    });
   });
   describe('setCursorStyle', () => {
     it('should call Terminal.setOption with correct params', () => {
