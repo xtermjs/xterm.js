@@ -12,7 +12,8 @@ function createEvent(partialEvent: Partial<IKeyboardEvent> = {}): IKeyboardEvent
     keyCode: partialEvent.keyCode ?? 0,
     code: partialEvent.code || '',
     key: partialEvent.key || '',
-    type: partialEvent.type || 'keydown'
+    type: partialEvent.type || 'keydown',
+    getModifierState: partialEvent.getModifierState
   };
 }
 
@@ -89,6 +90,40 @@ describe('KittyKeyboard', () => {
       it('no modifiers omits modifier field', () => {
         const result = kitty.evaluate(createEvent({ key: 'Escape' }), flags);
         assert.strictEqual(result.key, '\x1b[27u');
+      });
+    });
+
+    describe('lock modifiers', () => {
+      const flags = KittyKeyboardFlags.DISAMBIGUATE_ESCAPE_CODES;
+      const locks = (capsLock: boolean = false, numLock: boolean = false) => (key: string): boolean =>
+        key === 'CapsLock' ? capsLock : key === 'NumLock' ? numLock : false;
+
+      it('caps lock is included in the modifier field', () => {
+        // 1 + ctrl (4) + caps lock (64)
+        const result = kitty.evaluate(createEvent({ key: 'a', ctrlKey: true, getModifierState: locks(true) }), flags);
+        assert.strictEqual(result.key, '\x1b[97;69u');
+      });
+
+      it('num lock is included in the modifier field', () => {
+        // 1 + num lock (128)
+        const result = kitty.evaluate(createEvent({ key: 'ArrowUp', getModifierState: locks(false, true) }), flags);
+        assert.strictEqual(result.key, '\x1b[1;129A');
+      });
+
+      it('caps lock does not promote a text key to CSI u', () => {
+        // Caps lock already made the browser report 'A', it must stay plain text.
+        const result = kitty.evaluate(createEvent({ key: 'A', getModifierState: locks(true) }), flags);
+        assert.strictEqual(result.key, 'A');
+      });
+
+      it('caps lock does not add a modifier field to Enter', () => {
+        const result = kitty.evaluate(createEvent({ key: 'Enter', keyCode: 13, getModifierState: locks(true) }), flags);
+        assert.strictEqual(result.key, '\r');
+      });
+
+      it('lock state is not reported for REPORT_ALTERNATE_KEYS alone', () => {
+        const result = kitty.evaluate(createEvent({ key: 'ArrowUp', getModifierState: locks(true) }), KittyKeyboardFlags.REPORT_ALTERNATE_KEYS);
+        assert.strictEqual(result.key, '\x1b[A');
       });
     });
 
