@@ -674,6 +674,29 @@ describe('InputHandler', () => {
       assert.strictEqual(bufferService.buffer.translateBufferLineToString(0, true), 'a');
       assert.strictEqual(bufferService.buffer.x, 1);
     });
+    it('should clamp REP to the buffer capacity and print in bounded batches', async () => {
+      optionsService.options.scrollback = 2000;
+      bufferService.reset();
+      const capacity = bufferService.buffer.lines.maxLength * bufferService.cols;
+      await inputHandler.parseP('a');
+      let repeated = 0;
+      inputHandler.print = (data: Uint32Array, start: number, end: number): void => {
+        assert.isBelow(data.length, capacity);
+        repeated += end - start;
+      };
+      await inputHandler.parseP(`\x1b[${capacity * 2}b`);
+      assert.strictEqual(repeated, capacity);
+    });
+    it('should count combining graphemes by cell width in a small buffer', async () => {
+      bufferService.resize(5, 5);
+      optionsService.options.scrollback = 1;
+      bufferService.reset();
+      const capacity = bufferService.buffer.lines.maxLength * bufferService.cols;
+      await inputHandler.parseP(`e\u0301\x1b[${capacity - 1}b`);
+      assert.strictEqual(bufferService.buffer.x, 5);
+      assert.strictEqual(bufferService.buffer.y, 4);
+      assert.strictEqual(bufferService.buffer.translateBufferLineToString(4, true), 'e\u0301'.repeat(5));
+    });
     it('should clear cells to the right on early wrap-around', async () => {
       bufferService.resize(5, 5);
       optionsService.options.scrollback = 1;
