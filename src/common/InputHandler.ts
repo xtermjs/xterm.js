@@ -1661,29 +1661,28 @@ export class InputHandler extends Disposable implements IInputHandler {
     const x = this._activeBuffer.x - chWidth;
     const bufferRow = this._activeBuffer.lines.get(this._activeBuffer.ybase + this._activeBuffer.y)!;
     const text = bufferRow.getString(x);
-    // Clamp the repeat count to what the buffer can hold. Anything beyond that only scrolls
-    // out content that gets trimmed anyway, while huge counts (up to 2^31 - 1 from CSI b)
-    // stall the parser and can exhaust memory. text.length also bounds the scratch array,
-    // which holds one entry per UTF-16 unit of the repeated grapheme cluster.
+    if (!text) {
+      return true;
+    }
     const maxCells = this._activeBuffer.lines.maxLength * this._bufferService.cols;
-    const length = Math.min(
-      params.params[0] || 1,
-      Math.max(1, Math.floor(maxCells / Math.max(chWidth, text.length, 1)))
-    );
-    // call print to insert the chars and handle correct wrapping
-    const data = new Uint32Array(text.length * length);
+    const batchCapacity = Math.max(1, Math.floor(Constants.MAX_PARSEBUFFER_LENGTH / text.length));
+    const cellLimit = Math.max(1, Math.floor(maxCells / Math.max(chWidth, 1)));
+    const textLimit = Math.max(batchCapacity, Math.floor(maxCells / text.length));
+    const count = Math.min(params.params[0] || 1, cellLimit, textLimit);
+    const batchSize = Math.min(count, batchCapacity);
+    const data = new Uint32Array(text.length * batchSize);
     let idata = 0;
     for (let itext = 0; itext < text.length;) {
       const ch = text.codePointAt(itext) || 0;
       data[idata++] = ch;
       itext += ch > 0xffff ? 2 : 1;
     }
-    let tlength = idata;
-    for (let i = 1; i < length; ++i) {
-      data.copyWithin(tlength, 0, idata);
-      tlength += idata;
+    for (let i = 1; i < batchSize; ++i) {
+      data.copyWithin(i * idata, 0, idata);
     }
-    this.print(data, 0, tlength);
+    for (let remaining = count; remaining > 0; remaining -= batchSize) {
+      this.print(data, 0, Math.min(remaining, batchSize) * idata);
+    }
     return true;
   }
 
