@@ -89,6 +89,7 @@ export interface ITextureAtlasDirtyRect {
 
 export interface ITextureAtlasPage {
   readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
   readonly version: number;
 
   /**

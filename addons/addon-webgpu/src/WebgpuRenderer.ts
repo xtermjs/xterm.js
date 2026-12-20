@@ -5,7 +5,7 @@
 
 import { ITerminal } from 'browser/Types';
 import { CellColorResolver } from './CellColorResolver';
-import { acquireTextureAtlas, removeTerminalFromCache } from './CharAtlasCache';
+import { acquireTextureAtlas, removeTerminalFromCache, retireTerminalAtlas } from './CharAtlasCache';
 import { CursorBlinkStateManager } from './CursorBlinkStateManager';
 import { observeDevicePixelDimensions } from './DevicePixelObserver';
 import { IRenderDimensions, IRenderer, IRequestRedrawEvent } from 'browser/renderer/shared/Types';
@@ -204,6 +204,7 @@ export class WebgpuRenderer extends Disposable implements IRenderer {
         if (this._isDisposed) {
           return;
         }
+        retireTerminalAtlas(this._terminal);
         this._logService.warn(`WebGPU device lost: ${info.message}`);
         this._deviceLoss = info;
         this._onDeviceLoss.fire(this._deviceLoss);

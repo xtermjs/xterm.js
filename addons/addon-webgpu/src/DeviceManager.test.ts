@@ -5,18 +5,49 @@
 
 import { assert } from 'chai';
 import { acquireDevice } from './DeviceManager';
+import type { ITextureAtlasPage } from './Types';
 
 function createDevice() {
   let lose!: (info: GPUDeviceLostInfo) => void;
   let destroyed = 0;
+  let texturesCreated = 0;
+  let texturesDestroyed = 0;
+  let writeTextureCalls = 0;
   const listeners = new Set<(event: GPUUncapturedErrorEvent) => void>();
   const device = {
     lost: new Promise<GPUDeviceLostInfo>(resolve => lose = resolve),
     destroy: () => destroyed++,
+    createTexture: (descriptor: GPUTextureDescriptor) => {
+      texturesCreated++;
+      return {
+        label: descriptor.label,
+        destroy: () => texturesDestroyed++
+      } as unknown as GPUTexture;
+    },
+    queue: {
+      writeTexture: () => writeTextureCalls++
+    },
     addEventListener: (_type: string, listener: (event: GPUUncapturedErrorEvent) => void) => listeners.add(listener),
     removeEventListener: (_type: string, listener: (event: GPUUncapturedErrorEvent) => void) => listeners.delete(listener)
   } as unknown as GPUDevice;
-  return { device, lose, listeners, get destroyed() { return destroyed; } };
+  return {
+    device,
+    lose,
+    listeners,
+    get destroyed() { return destroyed; },
+    get texturesCreated() { return texturesCreated; },
+    get texturesDestroyed() { return texturesDestroyed; },
+    get writeTextureCalls() { return writeTextureCalls; }
+  };
+}
+
+function createFakePage(width: number, height: number): ITextureAtlasPage {
+  return {
+    canvas: { width, height } as HTMLCanvasElement,
+    ctx: {} as CanvasRenderingContext2D,
+    version: 1,
+    getDirtyRectsSince: () => []
+  };
 }
 
 function createGpu(requestDevice: () => Promise<GPUDevice>) {
@@ -192,5 +223,85 @@ describe('WebGPU DeviceManager', () => {
     assert.deepEqual(messages, ['validation failed', 'validation failed']);
     a.dispose();
     b.dispose();
+  });
+
+  it('pools GPU atlas textures by page with reference counting and shared version', async () => {
+    const fake = createDevice();
+    const deviceRef = await acquireDevice(createGpu(async () => fake.device).gpu);
+    const pageA = createFakePage(512, 512);
+    const pageB = createFakePage(512, 512);
+
+    const ref1 = deviceRef.value.acquireAtlasTexture(pageA);
+    const ref2 = deviceRef.value.acquireAtlasTexture(pageA);
+    const refB = deviceRef.value.acquireAtlasTexture(pageB);
+
+    assert.strictEqual(ref1.value, ref2.value);
+    assert.strictEqual(ref1.value.texture, ref2.value.texture);
+    assert.notStrictEqual(ref1.value, refB.value);
+    assert.equal(fake.texturesCreated, 2);
+    assert.equal(fake.texturesDestroyed, 0);
+
+    ref1.value.version = 42;
+    assert.equal(ref2.value.version, 42);
+
+    ref1.dispose();
+    ref1.dispose();
+    assert.equal(fake.texturesDestroyed, 0);
+
+    ref2.dispose();
+    assert.equal(fake.texturesDestroyed, 1);
+
+    const ref3 = deviceRef.value.acquireAtlasTexture(pageA);
+    assert.notStrictEqual(ref3.value, ref1.value);
+    assert.equal(fake.texturesCreated, 3);
+
+    ref3.dispose();
+    refB.dispose();
+    assert.equal(fake.texturesDestroyed, 3);
+    deviceRef.dispose();
+  });
+
+  it('replaces a pooled atlas texture in place when page dimensions grow', async () => {
+    const fake = createDevice();
+    const deviceRef = await acquireDevice(createGpu(async () => fake.device).gpu);
+    const page = createFakePage(2048, 128);
+
+    const ref1 = deviceRef.value.acquireAtlasTexture(page);
+    const ref2 = deviceRef.value.acquireAtlasTexture(page);
+    const originalTexture = ref1.value.texture;
+    ref1.value.version = 7;
+
+    assert.isTrue(deviceRef.value.resizeAtlasTexture(page, 2048, 256));
+    assert.notStrictEqual(ref1.value.texture, originalTexture);
+    assert.strictEqual(ref1.value.texture, ref2.value.texture);
+    assert.equal(ref2.value.height, 256);
+    assert.equal(ref2.value.version, -1);
+    assert.equal(fake.texturesCreated, 2);
+    assert.equal(fake.texturesDestroyed, 1);
+
+    ref1.dispose();
+    ref2.dispose();
+    assert.equal(fake.texturesDestroyed, 2);
+    deviceRef.dispose();
+  });
+
+  it('shares a placeholder texture and destroys pooled textures once on device disposal', async () => {
+    const fake = createDevice();
+    const deviceRef = await acquireDevice(createGpu(async () => fake.device).gpu);
+    const page = createFakePage(512, 512);
+
+    const placeholder1 = deviceRef.value.getPlaceholderAtlasTexture();
+    const placeholder2 = deviceRef.value.getPlaceholderAtlasTexture();
+    assert.strictEqual(placeholder1, placeholder2);
+    assert.equal(fake.writeTextureCalls, 1);
+
+    const ref = deviceRef.value.acquireAtlasTexture(page);
+    assert.equal(fake.texturesCreated, 2);
+
+    deviceRef.dispose();
+    assert.equal(fake.texturesDestroyed, 2);
+    // Disposing a handle after device disposal must not double-destroy the texture.
+    ref.dispose();
+    assert.equal(fake.texturesDestroyed, 2);
   });
 });

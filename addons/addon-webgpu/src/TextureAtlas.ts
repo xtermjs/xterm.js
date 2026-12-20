@@ -13,7 +13,7 @@ import { FourKeyMap } from 'common/MultiKeyMap';
 import { IdleTaskQueue } from 'common/TaskQueue';
 import { IColor } from 'common/Types';
 import { AttributeData } from 'common/buffer/AttributeData';
-import { Attributes, DEFAULT_COLOR, DEFAULT_EXT, UnderlineStyle } from 'common/buffer/Constants';
+import { Attributes, DEFAULT_COLOR, DEFAULT_EXT, FgFlags, UnderlineStyle } from 'common/buffer/Constants';
 import { ILogService, IUnicodeService } from 'common/services/Services';
 import { Emitter } from 'common/Event';
 
@@ -42,7 +42,18 @@ const enum Constants {
    * is enforced to ensure uploading the texture still finishes in a reasonable amount of time. A
    * 4096 squared image takes up 16MB of GPU memory.
    */
-  FORCED_MAX_TEXTURE_SIZE = 4096
+  FORCED_MAX_TEXTURE_SIZE = 4096,
+  /**
+   * Initial height for the oversized-glyph overflow page. The page starts at full device width so
+   * wide joined runs fit, and grows vertically on demand instead of allocating a full square
+   * maxTextureSize² canvas up front.
+   */
+  OVERFLOW_PAGE_INITIAL_HEIGHT = 128,
+  /**
+   * Maximum number of individual dirty rectangles retained per page before lagging consumers fall
+   * back to a full page upload.
+   */
+  MAX_DIRTY_RECT_HISTORY = 256
 }
 
 interface ICharAtlasActiveRow {
@@ -136,7 +147,7 @@ export class TextureAtlas implements ITextureAtlas {
   public get pageLayoutVersion(): number { return this._pageLayoutVersion; }
 
   public clearTexture(): void {
-    if (this._pages[0].currentRow.x === 0 && this._pages[0].currentRow.y === 0) {
+    if (this._pages.every(page => page.glyphs.length === 0)) {
       return;
     }
     for (const page of this._pages) {
@@ -161,7 +172,10 @@ export class TextureAtlas implements ITextureAtlas {
       // Find the set of the largest 4 images, below the maximum size, with the highest
       // percentages used
       const pagesBySize = this._pages.filter(e => {
-        return e.canvas.width * 2 <= (TextureAtlas.maxTextureSize || Constants.FORCED_MAX_TEXTURE_SIZE);
+        return e !== this._overflowSizePage &&
+          e.glyphs.length > 0 &&
+          e.canvas.width === e.canvas.height &&
+          e.canvas.width * 2 <= (TextureAtlas.maxTextureSize || Constants.FORCED_MAX_TEXTURE_SIZE);
       }).sort((a, b) => {
         if (b.canvas.width !== a.canvas.width) {
           return b.canvas.width - a.canvas.width;
@@ -257,7 +271,6 @@ export class TextureAtlas implements ITextureAtlas {
       for (const g of adjustingPage.glyphs) {
         g.texturePage--;
       }
-      adjustingPage.invalidateDirtyHistory();
     }
   }
 
@@ -298,6 +311,9 @@ export class TextureAtlas implements ITextureAtlas {
     restrictToCellHeight: boolean,
     domContainer: HTMLElement | undefined
   ): IRasterizedGlyph {
+    if (fg & FgFlags.INVISIBLE) {
+      return NULL_RASTERIZED_GLYPH;
+    }
     $glyph = cacheMap.get(key, bg, fg, ext);
     if (!$glyph) {
       $glyph = this._drawToCache(key, bg, fg, ext, restrictToCellHeight, domContainer);
@@ -479,6 +495,14 @@ export class TextureAtlas implements ITextureAtlas {
       domContainer.append(this._tmpCanvas);
     }
 
+    this._workAttributeData.fg = fg;
+    this._workAttributeData.bg = bg;
+    this._workAttributeData.extended.ext = ext;
+
+    if (this._workAttributeData.isInvisible()) {
+      return NULL_RASTERIZED_GLYPH;
+    }
+
     // Allow 1 cell width per character, with a minimum of 2 (CJK), plus some padding. This is used
     // to draw the glyph to the canvas as well as to restrict the bounding box search to ensure
     // giant ligatures (eg. =====>) don't impact overall performance.
@@ -492,15 +516,6 @@ export class TextureAtlas implements ITextureAtlas {
       this._tmpCanvas.height = allowedHeight;
     }
     this._tmpCtx.save();
-
-    this._workAttributeData.fg = fg;
-    this._workAttributeData.bg = bg;
-    this._workAttributeData.extended.ext = ext;
-
-    const invisible = !!this._workAttributeData.isInvisible();
-    if (invisible) {
-      return NULL_RASTERIZED_GLYPH;
-    }
 
     const bold = !!this._workAttributeData.isBold();
     const inverse = !!this._workAttributeData.isInverse();
@@ -522,14 +537,21 @@ export class TextureAtlas implements ITextureAtlas {
       bgColorMode = temp2;
     }
 
-    // draw the background
+    const powerlineGlyph = chars.length === 1 && isPowerlineGlyph(chars.charCodeAt(0));
+    const restrictedPowerlineGlyph = chars.length === 1 && isRestrictedPowerlineGlyph(chars.charCodeAt(0));
+    // For powerline glyphs left/top padding is excluded (https://github.com/microsoft/vscode/issues/120129)
+    const padding = restrictedPowerlineGlyph ? 0 : TMP_CANVAS_GLYPH_PADDING * 2;
+    const readWidth = Math.min(this._tmpCanvas.width, (restrictedPowerlineGlyph ? this._config.deviceCellWidth : allowedWidth) + padding);
+    const readHeight = this._tmpCanvas.height;
+
+    // draw the background, clearing/filling only the region that the glyph scan can reach
     const backgroundColor = this._getBackgroundColor(bgColorMode, bgColor, inverse, dim);
-    // Use a 'copy' composite operation to clear any existing glyph out of _tmpCtxWithAlpha,
-    // regardless of transparency in backgroundColor
-    this._tmpCtx.globalCompositeOperation = 'copy';
-    this._tmpCtx.fillStyle = backgroundColor.css;
-    this._tmpCtx.fillRect(0, 0, this._tmpCanvas.width, this._tmpCanvas.height);
-    this._tmpCtx.globalCompositeOperation = 'source-over';
+    if (this._config.allowTransparency) {
+      this._tmpCtx.clearRect(0, 0, readWidth, readHeight);
+    } else {
+      this._tmpCtx.fillStyle = backgroundColor.css;
+      this._tmpCtx.fillRect(0, 0, readWidth, readHeight);
+    }
 
     // draw the foreground/glyph
     const fontWeight = bold ? this._config.fontWeightBold : this._config.fontWeight;
@@ -538,13 +560,8 @@ export class TextureAtlas implements ITextureAtlas {
       `${fontStyle} ${fontWeight} ${this._config.fontSize * this._config.devicePixelRatio}px ${this._config.fontFamily}`;
     this._tmpCtx.textBaseline = TEXT_BASELINE;
 
-    const powerlineGlyph = chars.length === 1 && isPowerlineGlyph(chars.charCodeAt(0));
-    const restrictedPowerlineGlyph = chars.length === 1 && isRestrictedPowerlineGlyph(chars.charCodeAt(0));
     const foregroundColor = this._getForegroundColor(bg, bgColorMode, bgColor, fg, fgColorMode, fgColor, inverse, dim, bold, treatGlyphAsBackgroundColor(chars.charCodeAt(0)));
     this._tmpCtx.fillStyle = foregroundColor.css;
-
-    // For powerline glyphs left/top padding is excluded (https://github.com/microsoft/vscode/issues/120129)
-    const padding = restrictedPowerlineGlyph ? 0 : TMP_CANVAS_GLYPH_PADDING * 2;
 
     // Draw custom characters if applicable
     let customGlyph = false;
@@ -748,7 +765,7 @@ export class TextureAtlas implements ITextureAtlas {
         for (let offset = 1; offset <= 5; offset++) {
           this._tmpCtx.save();
           this._tmpCtx.fillStyle = backgroundColor.css;
-          this._tmpCtx.fillRect(0, 0, this._tmpCanvas.width, this._tmpCanvas.height);
+          this._tmpCtx.fillRect(0, 0, readWidth, readHeight);
           this._tmpCtx.restore();
           this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight - offset);
           isBeyondCellBounds = clearColor(this._tmpCtx.getImageData(padding, padding, this._config.deviceCellWidth, this._config.deviceCellHeight), backgroundColor, foregroundColor, enableClearThresholdCheck);
@@ -776,7 +793,7 @@ export class TextureAtlas implements ITextureAtlas {
     // clear the background from the character to avoid issues with drawing over the previous
     // character if it extends past it's bounds
     const imageData = this._tmpCtx.getImageData(
-      0, 0, this._tmpCanvas.width, this._tmpCanvas.height
+      0, 0, readWidth, readHeight
     );
 
     // Clear out the background color and determine if the glyph is empty.
@@ -834,12 +851,17 @@ export class TextureAtlas implements ITextureAtlas {
 
       // Create a new page for oversized glyphs as they come up
       if (rasterizedGlyph.size.x > this._textureSize) {
+        const maxTextureSize = this._config.deviceMaxTextureSize;
         if (!this._overflowSizePage) {
           // Make room for the oversized page without exceeding texture capacity.
           if (TextureAtlas.maxAtlasPages && this._pages.length >= TextureAtlas.maxAtlasPages) {
             this._evictAllPages();
           }
-          this._overflowSizePage = new AtlasPage(this._document, this._config.deviceMaxTextureSize);
+          const initialHeight = Math.min(
+            maxTextureSize,
+            Math.max(Constants.OVERFLOW_PAGE_INITIAL_HEIGHT, nextPowerOfTwo(rasterizedGlyph.size.y))
+          );
+          this._overflowSizePage = new AtlasPage(this._document, maxTextureSize, undefined, initialHeight);
           this.pages.push(this._overflowSizePage);
 
           // Invalidate renderer models so all texture pages are refreshed.
@@ -849,10 +871,33 @@ export class TextureAtlas implements ITextureAtlas {
         activePage = this._overflowSizePage;
         activeRow = this._overflowSizePage.currentRow;
         // Move to next row if necessary
-        if (activeRow.x + rasterizedGlyph.size.x >= activePage.canvas.width) {
+        if (activeRow.x + rasterizedGlyph.size.x > activePage.canvas.width) {
           activeRow.x = 0;
           activeRow.y += activeRow.height;
           activeRow.height = 0;
+        }
+        const requiredHeight = activeRow.y + rasterizedGlyph.size.y;
+        if (requiredHeight > activePage.canvas.height) {
+          if (requiredHeight <= maxTextureSize) {
+            let newHeight = activePage.canvas.height;
+            while (newHeight < requiredHeight) {
+              newHeight = Math.min(maxTextureSize, newHeight * 2);
+            }
+            activePage.growHeight(newHeight);
+            this._pageLayoutVersion++;
+          } else {
+            this._evictAllPages();
+            const initialHeight = Math.min(
+              maxTextureSize,
+              Math.max(Constants.OVERFLOW_PAGE_INITIAL_HEIGHT, nextPowerOfTwo(rasterizedGlyph.size.y))
+            );
+            this._overflowSizePage = new AtlasPage(this._document, maxTextureSize, undefined, initialHeight);
+            this.pages.push(this._overflowSizePage);
+            this._pageLayoutVersion++;
+            this._onAddTextureAtlasCanvas.fire(this._overflowSizePage.canvas);
+            activePage = this._overflowSizePage;
+            activeRow = activePage.currentRow;
+          }
         }
         break;
       }
@@ -983,12 +1028,14 @@ export class TextureAtlas implements ITextureAtlas {
    */
   private _findGlyphBoundingBox(imageData: ImageData, boundingBox: IBoundingBox, allowedWidth: number, restrictedGlyph: boolean, customGlyph: boolean, padding: number): IRasterizedGlyph {
     boundingBox.top = 0;
-    const height = restrictedGlyph ? this._config.deviceCellHeight : this._tmpCanvas.height;
-    const width = restrictedGlyph ? this._config.deviceCellWidth : allowedWidth;
+    const stride = imageData.width;
+    const height = Math.min(imageData.height, restrictedGlyph ? this._config.deviceCellHeight : this._tmpCanvas.height);
+    const width = Math.min(stride, restrictedGlyph ? this._config.deviceCellWidth : allowedWidth);
+    const scanRight = Math.min(stride, padding + width);
     let found = false;
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride * 4 + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.top = y;
           found = true;
@@ -1001,9 +1048,9 @@ export class TextureAtlas implements ITextureAtlas {
     }
     boundingBox.left = 0;
     found = false;
-    for (let x = 0; x < padding + width; x++) {
+    for (let x = 0; x < scanRight; x++) {
       for (let y = 0; y < height; y++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride * 4 + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.left = x;
           found = true;
@@ -1014,11 +1061,11 @@ export class TextureAtlas implements ITextureAtlas {
         break;
       }
     }
-    boundingBox.right = width;
+    boundingBox.right = Math.min(width, stride - 1);
     found = false;
-    for (let x = padding + width - 1; x >= padding; x--) {
+    for (let x = scanRight - 1; x >= padding; x--) {
       for (let y = 0; y < height; y++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride * 4 + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.right = x;
           found = true;
@@ -1033,7 +1080,7 @@ export class TextureAtlas implements ITextureAtlas {
     found = false;
     for (let y = height - 1; y >= 0; y--) {
       for (let x = 0; x < width; x++) {
-        const alphaOffset = y * this._tmpCanvas.width * 4 + x * 4 + 3;
+        const alphaOffset = y * stride * 4 + x * 4 + 3;
         if (imageData.data[alphaOffset] !== 0) {
           boundingBox.bottom = y;
           found = true;
@@ -1096,33 +1143,54 @@ export class AtlasPage {
     if (this._dirtyRects.length === 0 || version < this._dirtyHistoryBaseVersion) {
       return undefined;
     }
-    return this._dirtyRects.filter(e => e.version > version);
+    const merged: { x: number, y: number, width: number, height: number, version: number }[] = [];
+    for (let r = 0; r < this._dirtyRects.length; r++) {
+      const candidate = this._dirtyRects[r];
+      if (candidate.version <= version) {
+        continue;
+      }
+      let left = candidate.x;
+      let top = candidate.y;
+      let right = candidate.x + candidate.width;
+      let bottom = candidate.y + candidate.height;
+      let maxVersion = candidate.version;
+      let didMerge = true;
+      while (didMerge) {
+        didMerge = false;
+        for (let i = merged.length - 1; i >= 0; i--) {
+          const rect = merged[i];
+          const rectRight = rect.x + rect.width;
+          const rectBottom = rect.y + rect.height;
+          if (
+            right < rect.x ||
+            rectRight < left ||
+            bottom < rect.y ||
+            rectBottom < top ||
+            ((right === rect.x || rectRight === left) && (bottom === rect.y || rectBottom === top))
+          ) {
+            continue;
+          }
+          left = Math.min(left, rect.x);
+          top = Math.min(top, rect.y);
+          right = Math.max(right, rectRight);
+          bottom = Math.max(bottom, rectBottom);
+          maxVersion = Math.max(maxVersion, rect.version);
+          merged.splice(i, 1);
+          didMerge = true;
+        }
+      }
+      merged.push({ x: left, y: top, width: right - left, height: bottom - top, version: maxVersion });
+    }
+    return merged;
   }
 
   public markDirty(x: number, y: number, width: number, height: number): void {
     this.version = ++AtlasPage.nextVersion;
-    let left = x;
-    let top = y;
-    let right = x + width;
-    let bottom = y + height;
-    for (let i = this._dirtyRects.length - 1; i >= 0; i--) {
-      const rect = this._dirtyRects[i];
-      const rectRight = rect.x + rect.width;
-      const rectBottom = rect.y + rect.height;
-      if (right < rect.x || rectRight < left || bottom < rect.y || rectBottom < top) {
-        continue;
-      }
-      left = Math.min(left, rect.x);
-      top = Math.min(top, rect.y);
-      right = Math.max(right, rectRight);
-      bottom = Math.max(bottom, rectBottom);
-      this._dirtyRects.splice(i, 1);
-    }
-    this._dirtyRects.push({ x: left, y: top, width: right - left, height: bottom - top, version: this.version });
+    this._dirtyRects.push({ x, y, width, height, version: this.version });
     // Bound retained history so a shared atlas cannot grow indefinitely when a
     // renderer is hidden. Lagging consumers safely fall back to a full upload.
-    if (this._dirtyRects.length > 256) {
-      const removed = this._dirtyRects.splice(0, this._dirtyRects.length - 256);
+    if (this._dirtyRects.length > Constants.MAX_DIRTY_RECT_HISTORY) {
+      const removed = this._dirtyRects.splice(0, this._dirtyRects.length - Constants.MAX_DIRTY_RECT_HISTORY);
       this._dirtyHistoryBaseVersion = removed[removed.length - 1].version;
     }
   }
@@ -1152,14 +1220,15 @@ export class AtlasPage {
 
   constructor(
     document: Document,
-    size: number,
-    sourcePages?: AtlasPage[]
+    width: number,
+    sourcePages?: AtlasPage[],
+    height: number = width
   ) {
-    this.canvas = createCanvas(document, size, size);
+    this.canvas = createCanvas(document, width, height);
     // The canvas needs alpha because we use clearColor to convert the background color to alpha.
     // It might also contain some characters with transparent backgrounds if allowTransparency is
-    // set.
-    this.ctx = throwIfFalsy(this.canvas.getContext('2d', { alpha: true }));
+    // set. Keep it readback-friendly because WebGPU uploads dirty rectangles via getImageData.
+    this.ctx = throwIfFalsy(this.canvas.getContext('2d', { alpha: true, willReadFrequently: true }));
     if (sourcePages) {
       if (sourcePages.length === 4) {
         // optimized for quadmerge
@@ -1184,8 +1253,26 @@ export class AtlasPage {
     }
   }
 
+  public growHeight(newHeight: number): void {
+    const oldWidth = this.canvas.width;
+    const oldHeight = this.canvas.height;
+    if (newHeight <= oldHeight) {
+      return;
+    }
+    const previousPixels = this.ctx.getImageData(0, 0, oldWidth, oldHeight);
+    this.canvas.height = newHeight;
+    this.ctx.putImageData(previousPixels, 0, 0);
+    for (const g of this._glyphs) {
+      g.texturePositionClipSpace.y = g.texturePosition.y / newHeight;
+      g.sizeClipSpace.y = g.size.y / newHeight;
+    }
+    this.invalidateDirtyHistory();
+  }
+
   public clear(): void {
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this._glyphs.length = 0;
+    this._usedPixels = 0;
     this.currentRow.x = 0;
     this.currentRow.y = 0;
     this.currentRow.height = 0;
@@ -1247,6 +1334,14 @@ function checkCompletelyTransparent(imageData: ImageData): boolean {
     }
   }
   return true;
+}
+
+function nextPowerOfTwo(value: number): number {
+  let result = 1;
+  while (result < value) {
+    result <<= 1;
+  }
+  return result;
 }
 
 function createCanvas(document: Document, width: number, height: number): HTMLCanvasElement {

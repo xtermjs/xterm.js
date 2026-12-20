@@ -84,7 +84,7 @@ test('shares one device and pipeline set across twenty independent terminal canv
   expect(result.contexts).toBe(20);
   expect(result.cellBuffers).toBe(20);
   expect(result.uniformBuffers).toBe(20);
-  expect(result.atlasTextures).toBe(20);
+  expect(result.atlasTextures).toBe(1);
   expect(result.validationError).toBeUndefined();
   expect(result.contents).toEqual(Array.from({ length: 20 }, (_, i) => `pane ${i}`));
   expect(result.finalLossReason).toBe('destroyed');
@@ -234,4 +234,97 @@ test('disposing during shared initialization releases only that caller reference
     return output;
   });
   expect(result).toEqual({ rejected: true, active: true, validationError: undefined });
+});
+
+test('pooled atlas textures deduplicate uploads across terminals and survive disposing one owner', async () => {
+  const result = await ctx.page.evaluate(async () => {
+    const create = async () => {
+      const terminal = new window.Terminal({ cols: 24, rows: 4, cursorBlink: false });
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      terminal.open(host);
+      const addon = new window.WebgpuAddon();
+      terminal.loadAddon(addon);
+      await addon.ready;
+      return { terminal, addon, renderer: (addon as any)._renderer };
+    };
+    const items = [await create(), await create(), await create()];
+    const device: GPUDevice = items[0].renderer._device;
+    device.pushErrorScope('validation');
+    await Promise.all(items.map(({ terminal }) => new Promise<void>(r => terminal.write('baseline', r))));
+    items.forEach(({ renderer }) => renderer.renderRows(0, 3));
+    await device.queue.onSubmittedWorkDone();
+
+    const beforeUploads = items.map(({ renderer }) => renderer.diagnostics.atlasUploadPixels);
+    await Promise.all(items.map(({ terminal }) => new Promise<void>(r => terminal.write('\r\n\x1b[38;2;12;200;90mQ\x1b[0m', r))));
+    items.forEach(({ renderer }) => renderer.renderRows(0, 3));
+    await device.queue.onSubmittedWorkDone();
+    const deltas = items.map(({ renderer }, i) => renderer.diagnostics.atlasUploadPixels - beforeUploads[i]);
+
+    const sharedTexture = items[0].renderer._glyphRenderer.value._atlasTextures[0].texture;
+    const allShareOne = items.every(({ renderer }) => renderer._glyphRenderer.value._atlasTextures[0].texture === sharedTexture);
+
+    // Dispose the first terminal and confirm survivors still draw with the pooled texture.
+    items[0].terminal.dispose();
+    await Promise.all(items.slice(1).map(({ terminal }) => new Promise<void>(r => terminal.write('!', r))));
+    items.slice(1).forEach(({ renderer }) => renderer.renderRows(0, 3));
+    await device.queue.onSubmittedWorkDone();
+
+    const output = {
+      allShareOne,
+      uploaders: deltas.filter(d => d > 0).length,
+      validationError: (await device.popErrorScope())?.message
+    };
+    items.slice(1).forEach(({ terminal }) => terminal.dispose());
+    return output;
+  });
+  expect(result).toEqual({ allShareOne: true, uploaders: 1, validationError: undefined });
+});
+
+test('device loss retires the shared atlas so a recovering terminal does not reuse a wiped atlas', async () => {
+  const result = await ctx.page.evaluate(async () => {
+    const create = async () => {
+      const terminal = new window.Terminal({ cols: 20, rows: 3 });
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      terminal.open(host);
+      const addon = new window.WebgpuAddon();
+      terminal.loadAddon(addon);
+      await addon.ready;
+      return { terminal, addon, renderer: (addon as any)._renderer };
+    };
+    const a = await create();
+    const b = await create();
+    const oldAtlas = a.renderer._charAtlas;
+    const sharedBefore = oldAtlas === b.renderer._charAtlas;
+    const lossPromise = Promise.all([
+      new Promise<void>(r => a.addon.onDeviceLoss(() => r())),
+      new Promise<void>(r => b.addon.onDeviceLoss(() => r()))
+    ]);
+    a.renderer._device.destroy();
+    await lossPromise;
+
+    // Recover terminal A while terminal B has not yet disposed its old addon.
+    a.addon.dispose();
+    const replacementA = new window.WebgpuAddon();
+    a.terminal.loadAddon(replacementA);
+    await replacementA.ready;
+    const newAtlasA = (replacementA as any)._renderer._charAtlas;
+
+    b.addon.dispose();
+    const replacementB = new window.WebgpuAddon();
+    b.terminal.loadAddon(replacementB);
+    await replacementB.ready;
+    const newAtlasB = (replacementB as any)._renderer._charAtlas;
+
+    const output = {
+      sharedBefore,
+      freshAfterLoss: newAtlasA !== oldAtlas,
+      sharedAfterRecovery: newAtlasA === newAtlasB
+    };
+    a.terminal.dispose();
+    b.terminal.dispose();
+    return output;
+  });
+  expect(result).toEqual({ sharedBefore: true, freshAfterLoss: true, sharedAfterRecovery: true });
 });

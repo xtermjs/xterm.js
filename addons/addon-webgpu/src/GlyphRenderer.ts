@@ -13,8 +13,8 @@ import { Terminal } from '@xterm/xterm';
 import { TextureAtlas } from './TextureAtlas';
 import type { ITextureAtlas, ITextureAtlasPage } from './Types';
 import { DirtyCellUploadTracker, planAtlasUploads, type IBufferUploadPlan } from './UploadPlanner';
-import { alignBufferSize, createBlendState, GPU_BUFFER_USAGE, GPU_SHADER_STAGE, GPU_TEXTURE_USAGE } from './WebgpuUtils';
-import type { SharedDevice } from './DeviceManager';
+import { alignBufferSize, createBlendState, GPU_BUFFER_USAGE, GPU_SHADER_STAGE } from './WebgpuUtils';
+import type { ISharedAtlasTexture, ISharedAtlasTextureReference, SharedDevice } from './DeviceManager';
 
 export const PACKED_CELL_WORDS = 5;
 export const PACKED_CELL_BYTES = PACKED_CELL_WORDS * Uint32Array.BYTES_PER_ELEMENT;
@@ -22,12 +22,9 @@ const GLYPH_VISIBLE = 0x80000000;
 const BACKGROUND_DEFAULT_FOREGROUND = 0x40000000;
 const COLOR_COUNT = 258;
 
-interface IAtlasTexture {
+interface IAtlasTextureSlot {
   texture: GPUTexture;
-  width: number;
-  height: number;
-  version: number;
-  page?: ITextureAtlasPage;
+  reference?: ISharedAtlasTextureReference;
 }
 
 export interface IWebgpuRenderDiagnostics {
@@ -180,6 +177,7 @@ export function unpackI16(value: number): number {
 }
 
 export class GlyphRenderer extends Disposable {
+  private readonly _sharedDevice: SharedDevice;
   private readonly _device: GPUDevice;
   private readonly _backgroundPipeline: GPURenderPipeline;
   private readonly _glyphPipeline: GPURenderPipeline;
@@ -188,7 +186,9 @@ export class GlyphRenderer extends Disposable {
   private readonly _uniformBuffer: GPUBuffer;
   private readonly _colorBuffer: GPUBuffer;
   private readonly _sampler: GPUSampler;
-  private readonly _atlasTextures: IAtlasTexture[] = [];
+  private readonly _placeholderTexture: GPUTexture;
+  private readonly _atlasTextures: IAtlasTextureSlot[] = [];
+  private _atlasBindGroupDirty = false;
   private _cellBuffer: GPUBuffer;
   private _cellBufferSize = 4;
   private _pendingCellUploadPlan: IBufferUploadPlan | undefined;
@@ -231,6 +231,7 @@ export class GlyphRenderer extends Disposable {
     private readonly _logService: ILogService
   ) {
     super();
+    this._sharedDevice = sharedDevice;
     this._device = sharedDevice.device;
     if (TextureAtlas.maxAtlasPages === undefined) {
       TextureAtlas.maxAtlasPages = Math.min(32, this._device.limits.maxSampledTexturesPerShaderStage);
@@ -276,8 +277,9 @@ export class GlyphRenderer extends Disposable {
     this._uniformBuffer = this._device.createBuffer({ label: 'xterm grid uniforms', size: 32, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST });
     this._colorBuffer = this._device.createBuffer({ label: 'xterm color palette', size: COLOR_COUNT * 4 * Float32Array.BYTES_PER_ELEMENT, usage: GPU_BUFFER_USAGE.UNIFORM | GPU_BUFFER_USAGE.COPY_DST });
     this._cellBuffer = this._device.createBuffer({ label: 'xterm packed cells', size: this._cellBufferSize, usage: GPU_BUFFER_USAGE.STORAGE | GPU_BUFFER_USAGE.COPY_DST });
+    this._placeholderTexture = sharedDevice.getPlaceholderAtlasTexture();
     for (let i = 0; i < TextureAtlas.maxAtlasPages; i++) {
-      this._atlasTextures.push(this._createPlaceholderTexture());
+      this._atlasTextures.push({ texture: this._placeholderTexture });
     }
     this._atlasBindGroup = this._createAtlasBindGroup();
     this._recreateCellBindGroup();
@@ -285,9 +287,7 @@ export class GlyphRenderer extends Disposable {
       this._uniformBuffer.destroy();
       this._colorBuffer.destroy();
       this._cellBuffer.destroy();
-      for (const texture of this._atlasTextures) {
-        texture.texture.destroy();
-      }
+      this._releaseAtlasTextures();
     }));
     this._writeColorPalette();
     this._register(this._themeService.onChangeColors(() => this._writeColorPalette()));
@@ -325,8 +325,8 @@ export class GlyphRenderer extends Disposable {
         const offsetX = -glyph.offset.x + clippedPixels + this._dimensions.device.char.left;
         const offsetY = -glyph.offset.y + this._dimensions.device.char.top;
         let glyphWidth = glyph.size.x - clippedPixels;
-        if (allowRescaling(code, width, glyph.size.x, this._dimensions.device.cell.width)) {
-          glyphWidth = Math.min(glyphWidth, width * this._dimensions.device.cell.width);
+        if (this._optionsService.rawOptions.rescaleOverlappingGlyphs && allowRescaling(code, width, glyph.size.x, this._dimensions.device.cell.width, this._dimensions.device.char.left - glyph.offset.x)) {
+          glyphWidth = Math.min(glyphWidth, width * this._dimensions.device.cell.width - 1);
         }
         packedOffset = packI16Pair(offsetX, offsetY);
         packedSize = packU16Pair(glyphWidth, glyph.size.y);
@@ -423,13 +423,23 @@ export class GlyphRenderer extends Disposable {
     }
     this._atlas = atlas;
     this._lastSeenPageLayoutVersion = -1;
-    this.invalidateAtlasTextures();
+    this._releaseAtlasTextures();
   }
 
   public invalidateAtlasTextures(): void {
-    for (const texture of this._atlasTextures) {
-      texture.version = -1;
-      texture.page = undefined;
+    this._atlasBindGroupDirty = true;
+  }
+
+  private _releaseAtlasTextures(): void {
+    for (const slot of this._atlasTextures) {
+      if (slot.reference) {
+        slot.reference.dispose();
+        slot.reference = undefined;
+      }
+      if (slot.texture !== this._placeholderTexture) {
+        slot.texture = this._placeholderTexture;
+        this._atlasBindGroupDirty = true;
+      }
     }
   }
   public setDimensions(dimensions: IRenderDimensions): void { this._dimensions = dimensions; }
@@ -445,33 +455,39 @@ export class GlyphRenderer extends Disposable {
   }
 
   private _uploadAtlasChanges(): boolean {
-    if (!this._atlas) return false;
+    if (!this._atlas) {
+      return false;
+    }
     const pageCount = Math.min(this._atlas.pages.length, this._atlasTextures.length);
     if (this._atlas.pages.length > this._atlasTextures.length && !this._pageOverflowWarned) {
       this._pageOverflowWarned = true;
       this._logService.warn(`Atlas page count (${this._atlas.pages.length}) exceeds the renderer's texture capacity (${this._atlasTextures.length}), some glyphs will not render correctly`);
     }
-    let bindGroupChanged = false;
+    let bindGroupChanged = this._atlasBindGroupDirty;
+    this._atlasBindGroupDirty = false;
+    const oldReferences: ISharedAtlasTextureReference[] = [];
     for (let i = 0; i < pageCount; i++) {
       const page = this._atlas.pages[i];
-      let target = this._atlasTextures[i];
-      const pageChanged = target.page !== page;
-      if (pageChanged || target.width !== page.canvas.width || target.height !== page.canvas.height) {
-        target.texture.destroy();
-        target = {
-          texture: this._device.createTexture({
-            label: `xterm glyph atlas page ${i}`,
-            size: [page.canvas.width, page.canvas.height],
-            format: 'rgba8unorm',
-            usage: GPU_TEXTURE_USAGE.COPY_DST | GPU_TEXTURE_USAGE.TEXTURE_BINDING | GPU_TEXTURE_USAGE.RENDER_ATTACHMENT
-          }),
-          width: page.canvas.width, height: page.canvas.height, version: -1, page
-        };
-        this._atlasTextures[i] = target;
+      const slot = this._atlasTextures[i];
+      let ref = slot.reference;
+      if (!ref || ref.page !== page) {
+        if (ref) {
+          oldReferences.push(ref);
+        }
+        ref = this._sharedDevice.acquireAtlasTexture(page);
+        slot.reference = ref;
+      } else if (ref.value.width !== page.canvas.width || ref.value.height !== page.canvas.height) {
+        this._sharedDevice.resizeAtlasTexture(page, page.canvas.width, page.canvas.height);
+      }
+      if (slot.texture !== ref.value.texture) {
+        slot.texture = ref.value.texture;
         bindGroupChanged = true;
       }
-      if (target.version === page.version) continue;
-      const rects = pageChanged ? undefined : page.getDirtyRectsSince(target.version);
+      const target = ref.value;
+      if (target.version === page.version) {
+        continue;
+      }
+      const rects = target.version < 0 ? undefined : page.getDirtyRectsSince(target.version);
       const plan = planAtlasUploads(page.canvas.width, page.canvas.height, rects);
       for (const rect of plan.rects) {
         this._copyAtlasRect(page, target, rect.x, rect.y, rect.width, rect.height);
@@ -484,16 +500,33 @@ export class GlyphRenderer extends Disposable {
         this._diagnostics.atlasPartialUploads += plan.rects.length;
       }
       target.version = page.version;
-      target.page = page;
+    }
+    for (let i = pageCount; i < this._atlasTextures.length; i++) {
+      const slot = this._atlasTextures[i];
+      if (slot.reference) {
+        oldReferences.push(slot.reference);
+        slot.reference = undefined;
+      }
+      if (slot.texture !== this._placeholderTexture) {
+        slot.texture = this._placeholderTexture;
+        bindGroupChanged = true;
+      }
+    }
+    for (const oldRef of oldReferences) {
+      oldRef.dispose();
     }
     return bindGroupChanged;
   }
 
-  private _copyAtlasRect(page: ITextureAtlasPage, target: IAtlasTexture, x: number, y: number, width: number, height: number): void {
-    if (width <= 0 || height <= 0) return;
-    this._device.queue.copyExternalImageToTexture(
-      { source: page.canvas, origin: { x, y } },
+  private _copyAtlasRect(page: ITextureAtlasPage, target: ISharedAtlasTexture, x: number, y: number, width: number, height: number): void {
+    if (width <= 0 || height <= 0) {
+      return;
+    }
+    const imageData = page.ctx.getImageData(x, y, width, height);
+    this._device.queue.writeTexture(
       { texture: target.texture, origin: { x, y } },
+      imageData.data,
+      { bytesPerRow: width * 4, rowsPerImage: height },
       [width, height]
     );
     this._diagnostics.atlasUploadPixels += width * height;
@@ -548,12 +581,6 @@ export class GlyphRenderer extends Disposable {
       write(i + 2, this._themeService.colors.ansi[i].rgba);
     }
     this._device.queue.writeBuffer(this._colorBuffer, 0, data);
-  }
-
-  private _createPlaceholderTexture(): IAtlasTexture {
-    const texture = this._device.createTexture({ label: 'xterm glyph atlas placeholder', size: [1, 1], format: 'rgba8unorm', usage: GPU_TEXTURE_USAGE.COPY_DST | GPU_TEXTURE_USAGE.TEXTURE_BINDING | GPU_TEXTURE_USAGE.RENDER_ATTACHMENT });
-    this._device.queue.writeTexture({ texture }, new Uint8Array([0, 0, 0, 0]), { bytesPerRow: 4 }, [1, 1]);
-    return { texture, width: 1, height: 1, version: -1 };
   }
 
   private _createAtlasBindGroup(): GPUBindGroup {
