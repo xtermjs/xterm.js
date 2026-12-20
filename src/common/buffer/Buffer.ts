@@ -253,7 +253,9 @@ export class Buffer extends Disposable implements IBuffer {
       if (addToY) {
         this.y += addToY;
       }
-      this.savedX = Math.min(this.savedX, newCols - 1);
+      if (newCols !== this._cols) {
+        this.savedX = Math.min(this.savedX, newCols - 1);
+      }
 
       this.scrollTop = 0;
     }

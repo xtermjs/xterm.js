@@ -224,15 +224,15 @@ describe('InputHandler', () => {
     });
     it('should save and restore pending wrap', async () => {
       bufferService.resize(5, 5);
-      // Fill the row, the cursor stays at the right margin with a pending wrap.
-      await inputHandler.parseP('abcde');
-      await inputHandler.parseP('\x1b7');
-      await inputHandler.parseP('\x1b[1;1H');
-      await inputHandler.parseP('X');
-      // The restored pending wrap makes the next char wrap instead of overwriting the last cell.
-      await inputHandler.parseP('\x1b8');
-      await inputHandler.parseP('Y');
+      await inputHandler.parseP('abcde\x1b7\x1b[1;1HX\x1b8Y');
       assert.deepEqual(getLines(bufferService, 2), ['Xbcde', 'Y']);
+    });
+    it('should preserve a saved pending wrap when only the height changes', async () => {
+      bufferService.resize(5, 5);
+      await inputHandler.parseP('abcde\x1b7\r');
+      bufferService.resize(5, 6);
+      await inputHandler.parseP('\x1b8Y');
+      assert.deepEqual(getLines(bufferService, 2), ['abcde', 'Y']);
     });
   });
   describe('setCursorStyle', () => {
