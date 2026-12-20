@@ -222,6 +222,18 @@ describe('InputHandler', () => {
       await inputHandler.parseP('\x1b8');
       assert.equal(coreService.decPrivateModes.wraparound, false);
     });
+    it('should save and restore pending wrap', async () => {
+      bufferService.resize(5, 5);
+      await inputHandler.parseP('abcde\x1b7\x1b[1;1HX\x1b8Y');
+      assert.deepEqual(getLines(bufferService, 2), ['Xbcde', 'Y']);
+    });
+    it('should preserve a saved pending wrap when only the height changes', async () => {
+      bufferService.resize(5, 5);
+      await inputHandler.parseP('abcde\x1b7\r');
+      bufferService.resize(5, 6);
+      await inputHandler.parseP('\x1b8Y');
+      assert.deepEqual(getLines(bufferService, 2), ['abcde', 'Y']);
+    });
   });
   describe('setCursorStyle', () => {
     it('should call Terminal.setOption with correct params', () => {

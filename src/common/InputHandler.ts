@@ -3025,7 +3025,7 @@ export class InputHandler extends Disposable implements IInputHandler {
     this._charsetService.setgLevel(this._activeBuffer.savedGlevel);
     this._coreService.decPrivateModes.origin = this._activeBuffer.savedOriginMode;
     this._coreService.decPrivateModes.wraparound = this._activeBuffer.savedWraparoundMode;
-    this._restrictCursor();
+    this._restrictCursor(this._bufferService.cols);
     return true;
   }
 
