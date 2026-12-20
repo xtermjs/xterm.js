@@ -200,17 +200,17 @@ export class KittyKeyboard {
     return undefined;
   }
 
-  /**
-   * Encode modifiers for Kitty protocol.
-   * Returns 1 + modifier bits, or 0 if no modifiers.
-   */
-  private _encodeModifiers(ev: IKeyboardEvent): number {
+  private _getModifierBits(ev: IKeyboardEvent, flags: number): number {
     let mods = 0;
     if (ev.shiftKey) mods |= KittyKeyboardModifiers.SHIFT;
     if (ev.altKey) mods |= KittyKeyboardModifiers.ALT;
     if (ev.ctrlKey) mods |= KittyKeyboardModifiers.CTRL;
     if (ev.metaKey) mods |= KittyKeyboardModifiers.SUPER;
-    return mods > 0 ? mods + 1 : 0;
+    if (flags & ~KittyKeyboardFlags.REPORT_ALTERNATE_KEYS) {
+      if (ev.getModifierState?.('CapsLock')) mods |= KittyKeyboardModifiers.CAPS_LOCK;
+      if (ev.getModifierState?.('NumLock')) mods |= KittyKeyboardModifiers.NUM_LOCK;
+    }
+    return mods;
   }
 
   /**
@@ -425,7 +425,9 @@ export class KittyKeyboard {
       key: undefined
     };
 
-    const modifiers = this._encodeModifiers(ev);
+    const modifierBits = this._getModifierBits(ev, flags);
+    const modifiers = modifierBits === 0 ? 0 : modifierBits + 1;
+    const modifiersWithoutLocks = modifierBits & ~(KittyKeyboardModifiers.CAPS_LOCK | KittyKeyboardModifiers.NUM_LOCK);
     const isMod = this._isModifierKey(ev);
     const reportEventTypes = !!(flags & KittyKeyboardFlags.REPORT_EVENT_TYPES);
 
@@ -495,8 +497,8 @@ export class KittyKeyboard {
           // get CSI u when modifiers are present (handled below).
           (isFunc && !specialKey) ||
           (
-            (modifiers > 0 && ev.key.length !== 1) ||
-            modifiers - 1 > KittyKeyboardModifiers.SHIFT
+            (modifiersWithoutLocks > 0 && ev.key.length !== 1) ||
+            modifiersWithoutLocks > KittyKeyboardModifiers.SHIFT
           )
         )
       )

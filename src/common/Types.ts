@@ -62,6 +62,7 @@ export interface IKeyboardEvent {
   key: string;
   type: string;
   code: string;
+  getModifierState?(key: string): boolean;
 }
 
 export interface IScrollEvent {
