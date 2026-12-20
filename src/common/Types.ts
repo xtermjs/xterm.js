@@ -62,7 +62,6 @@ export interface IKeyboardEvent {
   key: string;
   type: string;
   code: string;
-  /** Mirrors KeyboardEvent.getModifierState, absent on synthetic events. */
   getModifierState?(key: string): boolean;
 }
 

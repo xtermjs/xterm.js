@@ -99,19 +99,22 @@ describe('KittyKeyboard', () => {
         key === 'CapsLock' ? capsLock : key === 'NumLock' ? numLock : false;
 
       it('caps lock is included in the modifier field', () => {
-        // 1 + ctrl (4) + caps lock (64)
         const result = kitty.evaluate(createEvent({ key: 'a', ctrlKey: true, getModifierState: locks(true) }), flags);
         assert.strictEqual(result.key, '\x1b[97;69u');
       });
 
       it('num lock is included in the modifier field', () => {
-        // 1 + num lock (128)
         const result = kitty.evaluate(createEvent({ key: 'ArrowUp', getModifierState: locks(false, true) }), flags);
         assert.strictEqual(result.key, '\x1b[1;129A');
       });
 
+      it('reports both locks with an ordinary modifier on key release', () => {
+        const event = createEvent({ key: 'a', ctrlKey: true, getModifierState: locks(true, true) });
+        const result = kitty.evaluate(event, flags | KittyKeyboardFlags.REPORT_EVENT_TYPES, KittyKeyboardEventType.RELEASE);
+        assert.strictEqual(result.key, '\x1b[97;197:3u');
+      });
+
       it('caps lock does not promote a text key to CSI u', () => {
-        // Caps lock already made the browser report 'A', it must stay plain text.
         const result = kitty.evaluate(createEvent({ key: 'A', getModifierState: locks(true) }), flags);
         assert.strictEqual(result.key, 'A');
       });

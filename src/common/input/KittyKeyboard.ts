@@ -200,23 +200,17 @@ export class KittyKeyboard {
     return undefined;
   }
 
-  /**
-   * Encode modifiers for Kitty protocol.
-   * Returns 1 + modifier bits, or 0 if no modifiers.
-   */
-  private _encodeModifiers(ev: IKeyboardEvent, flags: number): number {
+  private _getModifierBits(ev: IKeyboardEvent, flags: number): number {
     let mods = 0;
     if (ev.shiftKey) mods |= KittyKeyboardModifiers.SHIFT;
     if (ev.altKey) mods |= KittyKeyboardModifiers.ALT;
     if (ev.ctrlKey) mods |= KittyKeyboardModifiers.CTRL;
     if (ev.metaKey) mods |= KittyKeyboardModifiers.SUPER;
-    // Kitty only reports the lock state with enhancements that change the key encoding, pure
-    // additions such as REPORT_ALTERNATE_KEYS keep the legacy modifier field.
     if (flags & ~KittyKeyboardFlags.REPORT_ALTERNATE_KEYS) {
       if (ev.getModifierState?.('CapsLock')) mods |= KittyKeyboardModifiers.CAPS_LOCK;
       if (ev.getModifierState?.('NumLock')) mods |= KittyKeyboardModifiers.NUM_LOCK;
     }
-    return mods > 0 ? mods + 1 : 0;
+    return mods;
   }
 
   /**
@@ -431,11 +425,9 @@ export class KittyKeyboard {
       key: undefined
     };
 
-    const modifiers = this._encodeModifiers(ev, flags);
-    // Lock modifiers are part of the reported modifier field, but must not promote a key to the
-    // CSI u encoding - kitty masks them out for the same decision.
-    const lockMask = KittyKeyboardModifiers.CAPS_LOCK | KittyKeyboardModifiers.NUM_LOCK;
-    const modifiersWithoutLocks = (modifiers > 0 ? modifiers - 1 : 0) & ~lockMask;
+    const modifierBits = this._getModifierBits(ev, flags);
+    const modifiers = modifierBits === 0 ? 0 : modifierBits + 1;
+    const modifiersWithoutLocks = modifierBits & ~(KittyKeyboardModifiers.CAPS_LOCK | KittyKeyboardModifiers.NUM_LOCK);
     const isMod = this._isModifierKey(ev);
     const reportEventTypes = !!(flags & KittyKeyboardFlags.REPORT_EVENT_TYPES);
 
