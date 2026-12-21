@@ -156,6 +156,19 @@ describe('Terminal', () => {
         assert.equal(term.inputEvent({ data: '？', inputType: 'insertText', composed: true } as InputEvent), true, modifier.key);
       }
     });
+    it('should consume only the input paired with a keypress when no keyup follows', () => {
+      const data: string[] = [];
+      term.onData(text => data.push(text));
+      const insertText = (text: string): boolean => term.inputEvent({ data: text, inputType: 'insertText', composed: true } as InputEvent);
+      const punctuation = '，';
+
+      assert.isTrue(insertText('让我'));
+      assert.isTrue(term.keyPress({ type: 'keypress', charCode: punctuation.charCodeAt(0) } as KeyboardEvent));
+      assert.isFalse(insertText(punctuation));
+      assert.isTrue(insertText('现在'));
+      assert.isTrue(insertText(punctuation));
+      assert.deepEqual(data, ['让我', punctuation, '现在', punctuation]);
+    });
     it('should still arm the gate on a character keydown so regular insertText stays deduped', () => {
       term.keyDown({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keydown', keyCode: 65, key: 'a' } as KeyboardEvent);
       assert.equal(term.inputEvent({ data: 'a', inputType: 'insertText', composed: true } as InputEvent), false);

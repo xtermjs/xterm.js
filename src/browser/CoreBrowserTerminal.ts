@@ -1042,6 +1042,11 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     // Based on these event traces: https://github.com/xtermjs/xterm.js/issues/3679
     if (ev.data && ev.inputType === 'insertText' && (!ev.composed || !this._keyDownSeen) && !this.optionsService.rawOptions.screenReaderMode) {
       if (this._keyPressHandled) {
+        // Some IMEs emit keypress and input without keydown or keyup. Suppress the paired
+        // input, but let subsequent IME commits through when there is no keyup to reset this.
+        if (!this._keyDownSeen) {
+          this._keyPressHandled = false;
+        }
         return false;
       }
 
