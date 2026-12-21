@@ -539,7 +539,8 @@ export class MouseService implements IMouseService {
       if (this._mouseStateService.isDefaultEncoding) {
         this._coreService.triggerBinaryEvent(report);
       } else {
-        this._coreService.triggerDataEvent(report, true);
+        const isHoverMode = e.action === CoreMouseAction.MOVE && e.button === CoreMouseButton.NONE;
+        this._coreService.triggerDataEvent(report, !isHoverMode);
       }
     }
 
