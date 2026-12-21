@@ -12,7 +12,7 @@ You can find issues to work on by looking at issues labeled with [help wanted](h
 - Get the [xterm.js demo](https://github.com/xtermjs/xterm.js/wiki/Contributing#running-the-demo) running.
 - Make the fix and verify it works in the demo. Be sure to follow thew general code style of the rest of the project.
 - If your changes are easy to test or likely to regress in the future, add tests. These could be unit or integration (playwright) tests.
-- Submit a pull request ([how to create a pull request](https://help.github.com/articles/fork-a-repo)).
+- Submit a pull request ([how to create a pull request](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request-from-a-fork)).
 
 > ![TIP]
 > Don't put more than one feature or fix in a single pull request. The smaller pull requests are the easier they are to review and merge.
