@@ -182,10 +182,10 @@
 }
 
 .xterm-overline.xterm-underline-1 { text-decoration: overline underline; }
-.xterm-overline.xterm-underline-2 { text-decoration: overline double underline; }
-.xterm-overline.xterm-underline-3 { text-decoration: overline wavy underline; }
-.xterm-overline.xterm-underline-4 { text-decoration: overline dotted underline; }
-.xterm-overline.xterm-underline-5 { text-decoration: overline dashed underline; }
+.xterm-overline.xterm-underline-2 { text-decoration: overline underline double; }
+.xterm-overline.xterm-underline-3 { text-decoration: overline underline wavy; }
+.xterm-overline.xterm-underline-4 { text-decoration: overline underline dotted; }
+.xterm-overline.xterm-underline-5 { text-decoration: overline underline dashed; }
 
 .xterm-strikethrough {
     text-decoration: line-through;
