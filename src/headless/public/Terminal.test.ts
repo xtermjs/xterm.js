@@ -67,6 +67,24 @@ describe('Headless API Tests', function (): void {
     strictEqual(result, 'ABC');
   });
 
+  it('resize from onBell does not replay the current write or reorder the next one', async () => {
+    const calls: string[] = [];
+    term.onBell(() => {
+      calls.push('bell');
+      term.resize(40, 10);
+    });
+    await new Promise<void>(resolve => {
+      term.write('a\x07b', () => calls.push('first'));
+      term.write('cd', () => {
+        calls.push('second');
+        resolve();
+      });
+    });
+    lineEquals(0, 'abcd');
+    deepStrictEqual(calls, ['bell', 'first', 'second']);
+    strictEqual(term.cols, 40);
+  });
+
   it('resize after a write yield does not duplicate output or callbacks', async () => {
     await writeSync('> ');
     const callbacks: string[] = [];

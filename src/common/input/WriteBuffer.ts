@@ -39,6 +39,7 @@ export class WriteBuffer extends Disposable {
   private _pendingData = 0;
   private _bufferOffset = 0;
   private _isSyncWriting = false;
+  private _isParsing = false;
   private _syncCalls = 0;
   private _didUserInput = false;
   // Set while the chunk at _bufferOffset waits on an async parser handler.
@@ -78,7 +79,7 @@ export class WriteBuffer extends Disposable {
     if (this._isSyncWriting) {
       return;
     }
-    if (this._isAwaitingAsyncHandler) {
+    if (this._isParsing || this._isAwaitingAsyncHandler) {
       return;
     }
     this._isSyncWriting = true;
@@ -242,7 +243,14 @@ export class WriteBuffer extends Disposable {
     const startTime = lastTime || performance.now();
     while (this._writeBuffer.length > this._bufferOffset) {
       const data = this._writeBuffer[this._bufferOffset];
-      const result = this._action(data, promiseResult);
+      // A parser event can trigger resize before this chunk has been retired.
+      this._isParsing = true;
+      let result: void | Promise<boolean>;
+      try {
+        result = this._action(data, promiseResult);
+      } finally {
+        this._isParsing = false;
+      }
       if (result) {
         /**
          * If we get a promise as return value, we re-schedule the continuation

@@ -171,6 +171,21 @@ describe('WriteBuffer', () => {
       assert.deepEqual(stack, ['a', toBytes('b'), 'c', 'd']);
       assert.deepEqual(cbStack, ['a', 'b', 'c']);
     });
+    it('flushSyncAttempt during parsing leaves the current and queued chunks to the write loop', () => {
+      const buffer = new TestWriteBuffer(data => {
+        stack.push(data);
+        wb.flushSyncAttempt();
+      });
+      wb = buffer;
+      wb.write('a', () => { cbStack.push('a'); });
+      wb.write('b', () => { cbStack.push('b'); });
+      buffer.processOneChunk();
+      assert.deepEqual(stack, ['a']);
+      assert.deepEqual(cbStack, ['a']);
+      wb.flushSyncAttempt();
+      assert.deepEqual(stack, ['a', 'b']);
+      assert.deepEqual(cbStack, ['a', 'b']);
+    });
     it('flushSyncAttempt from a write callback does not repeat parsed chunks or callbacks', async () => {
       await new Promise<void>(resolve => {
         wb.write('a', () => {
