@@ -4,6 +4,10 @@ import { ILookupTree } from '../types';
 import { listGlyphsByIndex } from './coverage';
 import { processInputPosition, processLookaheadPosition, processBacktrackPosition, getInputTree, IEntryMeta } from './helper';
 
+// Bound eager input expansion per subtable. The addon falls back to its
+// configured ligatures when a font cannot be loaded.
+const MAX_INPUT_ENTRIES = 65536;
+
 /**
  * Build lookup tree for GSUB lookup table 6, format 3.
  * https://docs.microsoft.com/en-us/typography/opentype/spec/gsub#63-chaining-context-substitution-format-3-coverage-based-glyph-contexts
@@ -17,6 +21,18 @@ export default function buildTree(table: ChainingContextualSubstitutionTable.IFo
     individual: {},
     range: []
   };
+
+  // Each input position extends every prefix. Count the same choices as
+  // listGlyphsByIndex, which represents each coverage range as one item.
+  let prefixes = 1;
+  let remaining = MAX_INPUT_ENTRIES;
+  for (const coverage of table.inputCoverage) {
+    prefixes *= coverage.format === 1 ? coverage.glyphs.length : coverage.ranges.length;
+    remaining -= prefixes;
+    if (remaining < 0) {
+      throw new RangeError('GSUB input coverage exceeds the lookup tree budget');
+    }
+  }
 
   const firstGlyphs = listGlyphsByIndex(table.inputCoverage[0]);
 
