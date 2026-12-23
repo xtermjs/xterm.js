@@ -2907,32 +2907,46 @@ export class InputHandler extends Disposable implements IInputHandler {
   /**
    * CSI Ps ; Ps ; Ps t - Various window manipulations and reports (xterm)
    *
-   * Note: Only those listed below are supported. All others are left to integrators and
-   * need special treatment based on the embedding environment.
+   * @vt: #P[See below for supported parameters.]    CSI XTWINOPS  "Window Manipulation"  "CSI Ps ; Ps ; Ps t"  "Various window manipulations and reports, disabled by default."
+   * For security reasons all parameters are disabled by default and silently ignored. To allow a
+   * parameter, set its option listed below to `true` in the `windowOptions` terminal option. This
+   * also applies to custom handlers registered with `Terminal.parser.registerCsiHandler`.
    *
-   *    Ps = 1 4                                                          supported
-   *      Report xterm text area size in pixels.
-   *      Result is CSI 4 ; height ; width t
-   *    Ps = 14 ; 2                                                       not implemented
-   *    Ps = 16                                                           supported
-   *      Report xterm character cell size in pixels.
-   *      Result is CSI 6 ; height ; width t
-   *    Ps = 18                                                           supported
-   *      Report the size of the text area in characters.
-   *      Result is CSI 8 ; height ; width t
-   *    Ps = 20                                                           supported
-   *      Report xterm window's icon label.
-   *      Result is OSC L label ST
-   *    Ps = 21                                                           supported
-   *      Report xterm window's title.
-   *      Result is OSC l label ST
-   *    Ps = 22 ; 0  -> Save xterm icon and window title on stack.        supported
-   *    Ps = 22 ; 1  -> Save xterm icon title on stack.                   supported
-   *    Ps = 22 ; 2  -> Save xterm window title on stack.                 supported
-   *    Ps = 23 ; 0  -> Restore xterm icon and window title from stack.   supported
-   *    Ps = 23 ; 1  -> Restore xterm icon title from stack.              supported
-   *    Ps = 23 ; 2  -> Restore xterm window title from stack.            supported
-   *    Ps >= 24                                                          not implemented
+   * Parameters without support do nothing when allowed. They are left to integrators to implement
+   * with a custom handler, as they depend on the embedding environment.
+   *
+   * | Ps                 | Action                                                             | Option                | Support |
+   * | ------------------ | ------------------------------------------------------------------ | --------------------- | ------- |
+   * | 1                  | De-iconify window.                                                 | `restoreWin`          | #N      |
+   * | 2                  | Iconify window.                                                    | `minimizeWin`         | #N      |
+   * | 3 ; x ; y          | Move window to [x, y].                                             | `setWinPosition`      | #N      |
+   * | 4 ; height ; width | Resize window in pixels.                                           | `setWinSizePixels`    | #N      |
+   * | 5                  | Raise window to the front of the stacking order.                   | `raiseWin`            | #N      |
+   * | 6                  | Lower window to the bottom of the stacking order.                  | `lowerWin`            | #N      |
+   * | 7                  | Refresh window.                                                    | `refreshWin`          | #N      |
+   * | 8 ; height ; width | Resize text area in characters.                                    | `setWinSizeChars`     | #N      |
+   * | 9 ; Ps             | Maximize or restore window.                                        | `maximizeWin`         | #N      |
+   * | 10 ; Ps            | Change, undo or toggle full-screen mode.                           | `fullscreenWin`       | #N      |
+   * | 11                 | Report window state.                                               | `getWinState`         | #N      |
+   * | 13                 | Report window position.                                            | `getWinPosition`      | #N      |
+   * | 13 ; 2             | Report text area position.                                         | `getWinPosition`      | #N      |
+   * | 14                 | Report text area size in pixels as `CSI 4 ; height ; width t`.     | `getWinSizePixels`    | #Y      |
+   * | 14 ; 2             | Report window size in pixels.                                      | `getWinSizePixels`    | #N      |
+   * | 15                 | Report screen size in pixels.                                      | `getScreenSizePixels` | #N      |
+   * | 16                 | Report cell size in pixels as `CSI 6 ; height ; width t`.          | `getCellSizePixels`   | #Y      |
+   * | 18                 | Report text area size in characters as `CSI 8 ; height ; width t`. | `getWinSizeChars`     | #Y      |
+   * | 19                 | Report screen size in characters.                                  | `getScreenSizeChars`  | #N      |
+   * | 20                 | Report icon label.                                                 | `getIconTitle`        | #N      |
+   * | 21                 | Report window title.                                               | `getWinTitle`         | #N      |
+   * | 22 ; 0             | Save icon and window title on stack.                               | `pushTitle`           | #Y      |
+   * | 22 ; 1             | Save icon title on stack.                                          | `pushTitle`           | #Y      |
+   * | 22 ; 2             | Save window title on stack.                                        | `pushTitle`           | #Y      |
+   * | 23 ; 0             | Restore icon and window title from stack.                          | `popTitle`            | #Y      |
+   * | 23 ; 1             | Restore icon title from stack.                                     | `popTitle`            | #Y      |
+   * | 23 ; 2             | Restore window title from stack.                                   | `popTitle`            | #Y      |
+   * | 24 and above       | Resize to Ps lines (DECSLPP).                                      | `setWinLines`         | #N      |
+   *
+   * Note: `setWinLines` also enables 132 Column Mode (DECCOLM, see DECSET and DECRST).
    */
   public windowOptions(params: IParams): boolean {
     if (!paramToWindowOption(params.params[0], this._optionsService.rawOptions.windowOptions)) {
