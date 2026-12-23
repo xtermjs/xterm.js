@@ -68,4 +68,21 @@ test.describe('DOM Renderer Integration Tests', () => {
       await ctx.page.evaluate(`document.fonts.delete(window.tallFont); delete window.tallFont;`);
     }
   });
+
+  test('styled underlines are kept when combined with overline', async () => {
+    await openTerminal(ctx, { cols: 10, rows: 6 });
+    await ctx.proxy.write([1, 2, 3, 4, 5].map(style => `\x1b[53;4:${style}mtext\x1b[0m`).join('\r\n'));
+    await pollFor(ctx.page, `
+      Array.from(document.querySelectorAll('.xterm-rows .xterm-overline')).map(e => {
+        const { textDecorationLine, textDecorationStyle } = getComputedStyle(e);
+        return textDecorationLine.split(' ').sort().join(' ') + ' ' + textDecorationStyle;
+      })
+    `, [
+      'overline underline solid',
+      'overline underline double',
+      'overline underline wavy',
+      'overline underline dotted',
+      'overline underline dashed'
+    ]);
+  });
 });
