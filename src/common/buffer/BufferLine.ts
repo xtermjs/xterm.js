@@ -284,6 +284,38 @@ export class BufferLine implements IBufferLine {
   }
 
   /**
+   * Set cells from the printable ASCII chars at the beginning of `data[start, end)`, until the
+   * first other codepoint. The caller makes sure that they fit.
+   * @returns the number of cells written.
+   */
+  public setAsciiCells(index: number, data: Uint32Array, start: number, end: number, attrs: IAttributeData): number {
+    const fg = attrs.fg;
+    const bg = attrs.bg;
+    const cells = this._data;
+    let $idx = index * Constants.CELL_INDICIES;
+    let pos = start;
+    for (; pos < end; ++pos) {
+      const code = data[pos];
+      if (code < 0x20 || code > 0x7e) {
+        break;
+      }
+      cells[$idx + Cell.CONTENT] = code | (1 << Content.WIDTH_SHIFT);
+      cells[$idx + Cell.FG] = fg;
+      cells[$idx + Cell.BG] = bg;
+      $idx += Constants.CELL_INDICIES;
+    }
+    if (pos > start) {
+      this._cacheValid = false;
+      if (bg & BgFlags.HAS_EXTENDED) {
+        for (let i = 0; i < pos - start; ++i) {
+          this._extendedAttrs[index + i] = attrs.extended;
+        }
+      }
+    }
+    return pos - start;
+  }
+
+  /**
    * Add a codepoint to a cell from input handler.
    * During input stage combining chars with a width of 0 follow and stack
    * onto a leading char. Since we already set the attrs

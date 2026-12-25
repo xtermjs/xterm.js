@@ -38,6 +38,9 @@ const GLEVEL: { [key: string]: number } = { '(': 0, ')': 1, '*': 2, '+': 3, '-':
 // @vt: #N  DCS   XTSETTCAP   "Set Terminfo Data"       "DCS + p Pt ST"                 "Set Terminfo Data."
 // @vt: #N  OSC   1           "Set Icon Name"           "OSC 1 ; Pt BEL"                "Set icon name."
 
+/** Character properties of a char that is 1 cell wide, not joined, and without grapheme state. */
+const PLAIN_NARROW_CHAR = UnicodeService.createPropertyValue(0, 1, false);
+
 /**
  * Max length of the UTF32 input buffer. Real memory consumption is 4 times higher.
  */
@@ -523,6 +526,8 @@ export class InputHandler extends Disposable implements IInputHandler {
     const wraparoundMode = this._coreService.decPrivateModes.wraparound;
     const insertMode = this._coreService.modes.insertMode;
     const curAttr = this._curAttrData;
+    // Nothing needs to look at every single char, so runs of ASCII can be written in one go.
+    const canWriteRuns = !charset && !insertMode && !screenReaderMode && !this._getCurrentLinkId();
     let bufferRow = this._activeBuffer.lines.get(this._activeBuffer.ybase + this._activeBuffer.y);
 
     // Defensive check: bufferRow can be undefined if a resize occurred mid-write due to async
@@ -659,6 +664,15 @@ export class InputHandler extends Disposable implements IInputHandler {
           // other than a regular empty cell a cell following a wide char has no width
           bufferRow.setCellFromCodepoint(this._activeBuffer.x++, 0, 0, curAttr);
         }
+      }
+
+      // Printable ASCII following a plain narrow ASCII char is plain and narrow as well, so
+      // `precedingJoinState` stays the same. Stops at the right border, where wrapping is needed.
+      if (code < 0x7F && canWriteRuns && currentInfo === PLAIN_NARROW_CHAR && pos + 1 < end && data[pos + 1] < 0x7F) {
+        const runEnd = Math.min(end, pos + 1 + cols - this._activeBuffer.x);
+        const written = bufferRow.setAsciiCells(this._activeBuffer.x, data, pos + 1, runEnd, curAttr);
+        this._activeBuffer.x += written;
+        pos += written;
       }
     }
 
