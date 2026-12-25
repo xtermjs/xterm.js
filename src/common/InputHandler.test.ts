@@ -687,6 +687,31 @@ describe('InputHandler', () => {
       assert.strictEqual(bufferService.buffer.translateBufferLineToString(0, true), 'Softhyphen');
       assert.strictEqual(bufferService.buffer.x, 10);
     });
+    it('should set attributes on every cell and wrap ASCII runs', async () => {
+      const cols = bufferService.cols;
+      await inputHandler.parseP('\x1b[4;31m' + 'a'.repeat(cols + 3) + '\u4e2db');
+      const first = bufferService.buffer.lines.get(0)!;
+      const second = bufferService.buffer.lines.get(1)!;
+      assert.strictEqual(first.translateToString(true), 'a'.repeat(cols));
+      assert.strictEqual(second.translateToString(true), 'aaa\u4e2db');
+      assert.strictEqual(second.isWrapped, true);
+      assert.strictEqual(bufferService.buffer.x, 6);
+      for (const [line, end] of [[first, cols], [second, 6]] as [IBufferLine, number][]) {
+        for (let x = 0; x < end; ++x) {
+          const cell = line.loadCell(x, new CellData());
+          assert.strictEqual(cell.getFgColor(), 1);
+          assert.strictEqual(cell.isUnderline() !== 0, true);
+          assert.strictEqual(cell.extended.underlineStyle, UnderlineStyle.SINGLE);
+        }
+      }
+    });
+    it('should not write beyond the terminal width if the line is longer', async () => {
+      const cols = bufferService.cols;
+      bufferService.buffer.lines.get(0)!.resize(cols + 10, CellData.fromCharData([0, '', 1, 0]));
+      await inputHandler.parseP('a'.repeat(cols + 5));
+      assert.strictEqual(bufferService.buffer.lines.get(0)!.translateToString(true), 'a'.repeat(cols));
+      assert.strictEqual(bufferService.buffer.lines.get(1)!.translateToString(true), 'aaaaa');
+    });
   });
 
   describe('ISO-2022 character sets', () => {
