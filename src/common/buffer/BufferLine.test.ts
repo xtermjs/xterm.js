@@ -529,6 +529,18 @@ describe('BufferLine', function(): void {
       // do not account a single combining char as combined
       assert.equal(cell.isCombined(), Content.IS_COMBINED_MASK);
     });
+    it('should cap the combined text stored in a cell', () => {
+      const line = new TestBufferLine(3, NULL_CELL_DATA, false);
+      const setupCell = line.loadCell(0, new CellData());
+      setupCell.setFromCharData([123, 'e', 1, 'e'.charCodeAt(0)]);
+      line.setCell(0, setupCell);
+      for (let i = 0; i < 1000; ++i) {
+        line.addCodepointToCell(0, 0x0301, 0);
+      }
+      const cell = line.loadCell(0, new CellData());
+      assert.equal(cell.getChars().length, 32);
+      assert.equal(cell.isCombined(), Content.IS_COMBINED_MASK);
+    });
   });
   describe('correct fullwidth handling', () => {
     function populate(line: BufferLine): void {
