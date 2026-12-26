@@ -301,7 +301,10 @@ export class BufferLine implements IBufferLine {
     let content = this._data[index * Constants.CELL_INDICIES + Cell.CONTENT];
     if (content & Content.IS_COMBINED_MASK) {
       // we already have a combined string, simply add
-      this._combined[index] += stringFromCodePoint(codePoint);
+      // (capped, so hostile output cannot grow one cell without limit)
+      if (this._combined[index].length < Constants.MAX_CELL_COMBINED_LENGTH) {
+        this._combined[index] += stringFromCodePoint(codePoint);
+      }
     } else {
       if (content & Content.CODEPOINT_MASK) {
         // normal case for combining chars:
