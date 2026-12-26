@@ -263,7 +263,7 @@ Xterm.js is used in many world-class applications to provide great terminal expe
 - [**JSVIsion**](https://github.com/blendsdk/jsvision): A Turbo Vision-Style TUI SDK for TypeScript. We use xterm.js in our docs to show live JSVision examples running in a web terminal.
 - [**BitFun**](https://github.com/GCWing/BitFun): Open-source desktop AI agent whose integrated terminals and read-only terminal output views use xterm.js with the Fit, Web Links, and WebGL addons.
 - [**Naqsh**](https://ibraryunus.com/apps/naqsh/): Small, borderless macOS terminal built on Tauri and xterm.js, with tabs, split panes, a command palette and a drop-down quick terminal.
-- [**rstream WebTTY**](https://rstream.io/tools/webtty): Uses xterm.js in the browser to display remote shell output and send keyboard input to machines in the field.
+- [**rstream WebTTY**](https://rstream.io/tools/webtty): A remote terminal for machines on private networks. Its React component uses xterm.js to embed interactive shell sessions in web applications.
 - [And much more...](https://github.com/xtermjs/xterm.js/network/dependents?package_id=UGFja2FnZS0xNjYzMjc4OQ%3D%3D)
 
 Do you use xterm.js in your application as well? Please [open a Pull Request](https://github.com/sourcelair/xterm.js/pulls) to include it here. We would love to have it on our list. Please add any new contributions to the end of the list.
