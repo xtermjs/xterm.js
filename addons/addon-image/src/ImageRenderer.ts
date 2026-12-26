@@ -29,6 +29,7 @@ export class ImageRenderer extends Disposable implements IDisposable {
   private _oldOpen: ((parent: HTMLElement) => void) | undefined;
   private _renderService: IRenderService | undefined;
   private _oldSetRenderer: ((renderer: any) => void) | undefined;
+  private _hadOwnSetRenderer = false;
 
   // drawing primitive - canvas
   public static createCanvas(localDocument: Document | undefined, width: number, height: number): HTMLCanvasElement {
@@ -95,9 +96,14 @@ export class ImageRenderer extends Disposable implements IDisposable {
         this._oldOpen = undefined;
       }
       if (this._renderService && this._oldSetRenderer) {
-        this._renderService.setRenderer = this._oldSetRenderer;
+        if (this._hadOwnSetRenderer) {
+          this._renderService.setRenderer = this._oldSetRenderer;
+        } else {
+          delete (this._renderService as Partial<IRenderService>).setRenderer;
+        }
         this._oldSetRenderer = undefined;
       }
+      this._hadOwnSetRenderer = false;
       this._renderService = undefined;
       this._layers.clear();
       this._placeholderBitmap?.close();
@@ -318,7 +324,8 @@ export class ImageRenderer extends Disposable implements IDisposable {
    */
   private _open(): void {
     this._renderService = this._terminal._core._renderService;
-    this._oldSetRenderer = this._renderService.setRenderer.bind(this._renderService);
+    this._hadOwnSetRenderer = Object.prototype.hasOwnProperty.call(this._renderService, 'setRenderer');
+    this._oldSetRenderer = this._renderService.setRenderer;
     this._renderService.setRenderer = (renderer: any) => {
       for (const key of [...this._layers.keys()]) {
         this.removeLayerFromDom(key);
