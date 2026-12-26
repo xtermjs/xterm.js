@@ -1658,11 +1658,19 @@ export class InputHandler extends Disposable implements IInputHandler {
       return true;
     }
     // call print to insert the chars and handle correct wrapping
-    const length = params.params[0] || 1;
+    // Cap the repeat count at one screen (as xterm does), so a huge Ps
+    // cannot force a huge allocation/print from a few bytes of output.
+    const length = Math.min(params.params[0] || 1, this._bufferService.cols * this._bufferService.rows);
     const chWidth = UnicodeService.extractWidth(joinState);
     const x = this._activeBuffer.x - chWidth;
+    if (x < 0) {
+      return true;
+    }
     const bufferRow = this._activeBuffer.lines.get(this._activeBuffer.ybase + this._activeBuffer.y)!;
     const text = bufferRow.getString(x);
+    if (!text) {
+      return true;
+    }
     const data = new Uint32Array(text.length * length);
     let idata = 0;
     for (let itext = 0; itext < text.length;) {
