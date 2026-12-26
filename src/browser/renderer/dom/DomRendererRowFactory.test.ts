@@ -13,6 +13,7 @@ import { CellData } from '../../../common/buffer/CellData';
 import { MockCoreService, MockDecorationService, MockOptionsService, createCellData, NULL_CELL_DATA } from '../../../common/TestUtils.test';
 import { MockCharacterJoinerService, MockCoreBrowserService, MockThemeService } from '../../TestUtils.test';
 import { TestWidthCache } from './WidthCache.test';
+import { ThemeService } from '../../services/ThemeService';
 
 
 describe('DomRendererRowFactory', () => {
@@ -296,6 +297,47 @@ describe('DomRendererRowFactory', () => {
         assert.equal(extractHtml(spans),
           '<span class="xterm-bg-1 xterm-fg-257">a</span>'
         );
+      });
+
+      describe('minimum contrast with inverse default background', () => {
+        beforeEach(() => {
+          const options = new MockOptionsService({
+            minimumContrastRatio: 4.5,
+            theme: { foreground: '#dbdbd8', background: '#000000', black: '#000000' }
+          });
+          rowFactory = new DomRendererRowFactory(
+            dom.window.document,
+            new MockCharacterJoinerService(),
+            options,
+            new MockCoreBrowserService(),
+            new MockCoreService(),
+            new MockDecorationService(),
+            new ThemeService(options)
+          );
+        });
+
+        it('should preserve the readable inverted default foreground', () => {
+          const cell = createCellData(0, 'a', 1);
+          cell.fg |= FgFlags.INVERSE;
+          lineData.setCell(0, cell);
+          const spans = rowFactory.createRow(lineData, 0, false, undefined, undefined, 0, false, true, 5, widthCache, -1, -1);
+          assert.equal(extractHtml(spans), '<span class="xterm-bg-257 xterm-fg-257">a</span>');
+        });
+
+        it('should adjust the inverted foreground when the actual colors have insufficient contrast', () => {
+          const cell = createCellData(0, 'a', 1);
+          cell.fg |= Attributes.CM_P16 | FgFlags.INVERSE;
+          lineData.setCell(0, cell);
+          const spans = rowFactory.createRow(lineData, 0, false, undefined, undefined, 0, false, true, 5, widthCache, -1, -1);
+          assert.isNotEmpty(spans[0].style.color);
+          assert.isFalse(spans[0].classList.contains('xterm-fg-257'));
+        });
+
+        it('should leave an ordinary default foreground unchanged', () => {
+          lineData.setCell(0, createCellData(DEFAULT_ATTR, 'a', 1));
+          const spans = rowFactory.createRow(lineData, 0, false, undefined, undefined, 0, false, true, 5, widthCache, -1, -1);
+          assert.equal(extractHtml(spans), '<span>a</span>');
+        });
       });
 
       it('should turn bold fg text bright', () => {
