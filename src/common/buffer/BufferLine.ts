@@ -19,7 +19,14 @@ const enum Constants {
   /** The number of 32 bit array indices taken by one cell. */
   CELL_INDICIES = 3,
   /** Factor when to cleanup underlying array buffer after shrinking. */
-  CLEANUP_THRESHOLD = 2
+  CLEANUP_THRESHOLD = 2,
+  /**
+   * Max length (UTF-16 code units) of the combined text stored in one cell.
+   * Bounds memory/work when output stacks combining marks without limit,
+   * e.g. REP (CSI b) reprinting a cell's combined text back into itself.
+   * Real grapheme clusters stay well below this.
+   */
+  MAX_CELL_COMBINED_LENGTH = 32
 }
 
 /**
@@ -294,7 +301,10 @@ export class BufferLine implements IBufferLine {
     let content = this._data[index * Constants.CELL_INDICIES + Cell.CONTENT];
     if (content & Content.IS_COMBINED_MASK) {
       // we already have a combined string, simply add
-      this._combined[index] += stringFromCodePoint(codePoint);
+      // (capped, so hostile output cannot grow one cell without limit)
+      if (this._combined[index].length < Constants.MAX_CELL_COMBINED_LENGTH) {
+        this._combined[index] += stringFromCodePoint(codePoint);
+      }
     } else {
       if (content & Content.CODEPOINT_MASK) {
         // normal case for combining chars:

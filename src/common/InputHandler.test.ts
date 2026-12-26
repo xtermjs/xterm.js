@@ -664,6 +664,24 @@ describe('InputHandler', () => {
       assert.strictEqual(bufferService.buffer.translateBufferLineToString(0, true), 'e\u0301e\u0301e\u0301');
       assert.strictEqual(bufferService.buffer.x, 3);
     });
+    it('should not let REP grow a cell without limit', async () => {
+      // #6447: wide char dropped at the last column with autowrap off,
+      // REP then reprints the combining marks cell into itself, doubling
+      // its text on every round.
+      await inputHandler.parseP('\x1b[?7l\x1b[999C\x1b[2D\u0301\u0301\u4e00' + '\u4e00\x1b[b'.repeat(18));
+      const line = bufferService.buffer.lines.get(0)!;
+      let longest = 0;
+      for (let x = 0; x < bufferService.cols; ++x) {
+        longest = Math.max(longest, line.getString(x).length);
+      }
+      assert.isAtMost(longest, 32);
+    });
+    it('should cap the REP repeat count at one screen', async () => {
+      bufferService.resize(5, 2);
+      await inputHandler.parseP('a\x1b[999999b');
+      const total = getLines(bufferService).join('').length;
+      assert.isAtMost(total, 5 * 2 + 1);
+    });
     it('should not repeat when REP has no preceding join state', async () => {
       await inputHandler.parseP('\x1b[2b');
       assert.strictEqual(bufferService.buffer.translateBufferLineToString(0, true), '');
