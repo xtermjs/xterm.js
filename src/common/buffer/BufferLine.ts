@@ -19,7 +19,14 @@ const enum Constants {
   /** The number of 32 bit array indices taken by one cell. */
   CELL_INDICIES = 3,
   /** Factor when to cleanup underlying array buffer after shrinking. */
-  CLEANUP_THRESHOLD = 2
+  CLEANUP_THRESHOLD = 2,
+  /**
+   * Max length (UTF-16 code units) of the combined text stored in one cell.
+   * Bounds memory/work when output stacks combining marks without limit,
+   * e.g. REP (CSI b) reprinting a cell's combined text back into itself.
+   * Real grapheme clusters stay well below this.
+   */
+  MAX_CELL_COMBINED_LENGTH = 32
 }
 
 /**
