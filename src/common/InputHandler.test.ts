@@ -2536,7 +2536,7 @@ describe('InputHandler', () => {
         assert.deepEqual(reportStack.pop(), `\x1b[?${mode};2$y`);   // again reset
       }
       // initially set
-      const set = [7, 25];
+      const set = [7, 25, 1007];
       for (const mode of set) {
         await inputHandler.parseP(`\x1b[?${mode}$p`);
         assert.deepEqual(reportStack.pop(), `\x1b[?${mode};1$y`);   // initial set

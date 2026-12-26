@@ -204,6 +204,7 @@ export interface ITerminalOptions {
   allowProposedApi?: boolean;
   allowTransparency?: boolean;
   altClickMovesCursor?: boolean;
+  alternateScroll?: boolean;
   cols?: number;
   convertEol?: boolean;
   cursorBlink?: boolean;

@@ -143,11 +143,7 @@ export class MouseService implements IMouseService {
         if (deltaY === 0) {
           return false;
         }
-        const lines = this._consumeWheelEvent(
-          ev as WheelEvent,
-          this._renderService?.dimensions?.device?.cell?.height,
-          this._coreBrowserService?.dpr
-        );
+        const lines = this._consumeWheelEvent(ev as WheelEvent, false);
         if (lines === 0) {
           return false;
         }
@@ -260,37 +256,28 @@ export class MouseService implements IMouseService {
     }
 
     if (!this._bufferService.buffer.hasScrollback) {
-      // Convert wheel events into up/down events when the buffer does not have scrollback, this
-      // enables scrolling in apps hosted in the alt buffer such as vim or tmux even when mouse
-      // events are not enabled.
-      // This used implementation used get the actual lines/partial lines scrolled from the
-      // viewport but since moving to the new viewport implementation has been simplified to
-      // simply send a single up or down sequence.
-
-      // Do nothing if there's no vertical scroll
-      const deltaY = ev.deltaY;
-      if (deltaY === 0) {
-        return false;
+      if (this._alternateScrollDisabled) {
+        this._wheelPartialScroll = 0;
+        return;
       }
 
-      const lines = this._consumeWheelEvent(
-        ev,
-        this._renderService?.dimensions?.device?.cell?.height,
-        this._coreBrowserService?.dpr
-      );
-      if (lines === 0) {
-        ev.preventDefault();
-        ev.stopPropagation();
+      if (ev.deltaY === 0) {
         return false;
       }
-
-      // Construct and send sequences
-      const sequence = C0.ESC + (this._coreService.decPrivateModes.applicationCursorKeys ? 'O' : '[') + (ev.deltaY < 0 ? 'A' : 'B');
-      this._coreService.triggerDataEvent(sequence, true);
+      const lines = this._consumeWheelEvent(ev, true);
+      if (lines !== 0) {
+        const sequence = C0.ESC + (this._coreService.decPrivateModes.applicationCursorKeys ? 'O' : '[') + (lines < 0 ? 'A' : 'B');
+        // Bound a single wheel event to one screen of input.
+        this._coreService.triggerDataEvent(sequence.repeat(Math.min(Math.abs(lines), this._bufferService.rows)), true);
+      }
       ev.preventDefault();
       ev.stopPropagation();
       return false;
     }
+  }
+
+  private get _alternateScrollDisabled(): boolean {
+    return this._bufferService.buffer === this._bufferService.buffers.alt && !this._coreService.decPrivateModes.alternateScroll;
   }
 
   private _handleTouchStart(): void {
@@ -309,7 +296,9 @@ export class MouseService implements IMouseService {
 
     // When in alt buffer (no scrollback), send up/down key sequences.
     if (!this._bufferService.buffer.hasScrollback) {
-      this._handleTouchScrollAsKeys(e);
+      if (!this._alternateScrollDisabled) {
+        this._handleTouchScrollAsKeys(e);
+      }
       return;
     }
 
@@ -454,34 +443,37 @@ export class MouseService implements IMouseService {
    * Processes a wheel event, accounting for partial scrolls for trackpad, mouse scrolls.
    * This prevents hyper-sensitive scrolling in alt buffer.
    */
-  private _consumeWheelEvent(ev: WheelEvent, cellHeight?: number, dpr?: number): number {
-    // Do nothing if it's not a vertical scroll event
+  private _consumeWheelEvent(ev: WheelEvent, asKeys: boolean): number {
     if (ev.deltaY === 0 || ev.shiftKey) {
       return 0;
     }
 
-    if (cellHeight === undefined || dpr === undefined) {
-      return 0;
-    }
-
-    const targetWheelEventPixels = cellHeight / dpr;
     let amount = this._applyScrollModifier(ev.deltaY, ev);
-
     if (ev.deltaMode === WheelEvent.DOM_DELTA_PIXEL) {
-      amount /= (targetWheelEventPixels + 0.0); // Prevent integer division
-
+      const cellHeight = this._renderService?.dimensions.device.cell.height;
+      const dpr = this._coreBrowserService.dpr;
+      if (!cellHeight || !dpr) {
+        return 0;
+      }
+      amount /= cellHeight / dpr;
       const isLikelyTrackpad = Math.abs(ev.deltaY) < 50;
       if (isLikelyTrackpad) {
         amount *= 0.3;
       }
-
-      this._wheelPartialScroll += amount;
-      amount = Math.floor(Math.abs(this._wheelPartialScroll)) * (this._wheelPartialScroll > 0 ? 1 : -1);
-      this._wheelPartialScroll %= 1;
+    } else if (!asKeys) {
+      // Mouse protocols report one wheel action, regardless of the line count.
+      return amount;
     } else if (ev.deltaMode === WheelEvent.DOM_DELTA_PAGE) {
       amount *= this._bufferService.rows;
     }
-    return amount;
+
+    if (!Number.isFinite(amount)) {
+      return 0;
+    }
+    this._wheelPartialScroll += amount;
+    const lines = Math.trunc(this._wheelPartialScroll);
+    this._wheelPartialScroll -= lines;
+    return lines;
   }
 
   /**

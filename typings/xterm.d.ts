@@ -46,6 +46,13 @@ declare module '@xterm/xterm' {
     altClickMovesCursor?: boolean;
 
     /**
+     * Whether scrolling in the alternate buffer sends cursor keys when mouse
+     * tracking is off. Applications can override this with DEC private mode
+     * 1007. The default is true.
+     */
+    alternateScroll?: boolean;
+
+    /**
      * When enabled the cursor will be set to the beginning of the next line
      * with every new line. This is equivalent to sending `\r\n` for each `\n`.
      * Normally the settings of the underlying PTY (`termios`) deal with the

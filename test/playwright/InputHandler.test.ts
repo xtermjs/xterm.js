@@ -593,7 +593,9 @@ test.describe('InputHandler Integration Tests', () => {
         await pollFor(ctx.page, async () => await ctx.proxy.core.evaluate(([core]) => core.mouseStateService.activeEncoding), 'SGR');
       });
       test('Ps = 1 0 0 7 - Enable Alternate Scroll Mode, xterm', async () => {
-        await assertNoModeChange('\x1b[?1007h');
+        await ctx.proxy.write('\x1b[?1007l');
+        await ctx.proxy.write('\x1b[?1007h');
+        await pollFor(ctx.page, async () => await ctx.proxy.core.evaluate(([core]) => core.coreService.decPrivateModes.alternateScroll), true);
       });
       test('Ps = 1 0 1 0 - Scroll to bottom on tty output (rxvt)', async () => {
         await assertNoModeChange('\x1b[?1010h');
@@ -927,7 +929,8 @@ test.describe('InputHandler Integration Tests', () => {
         await pollFor(ctx.page, async () => await ctx.proxy.core.evaluate(([core]) => core.mouseStateService.activeEncoding), 'DEFAULT');
       });
       test('Ps = 1 0 0 7 - Disable Alternate Scroll Mode, xterm.  This corresponds to the alternateScroll resource.', async () => {
-        await assertNoModeChange('\x1b[?1007l');
+        await ctx.proxy.write('\x1b[?1007l');
+        await pollFor(ctx.page, async () => await ctx.proxy.core.evaluate(([core]) => core.coreService.decPrivateModes.alternateScroll), false);
       });
       test('Ps = 1 0 1 0 - Don\'t scroll to bottom on tty output (rxvt).  This sets the scrollTtyOutput resource to "false".', async () => {
         await assertNoModeChange('\x1b[?1010l');

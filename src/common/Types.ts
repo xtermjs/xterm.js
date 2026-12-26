@@ -107,6 +107,7 @@ export interface IModes {
 }
 
 export interface IDecPrivateModes {
+  alternateScroll: boolean;
   applicationCursorKeys: boolean;
   applicationKeypad: boolean;
   bracketedPasteMode: boolean;
