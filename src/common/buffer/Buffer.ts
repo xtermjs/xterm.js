@@ -393,6 +393,17 @@ export class Buffer extends Disposable implements IBuffer {
         // wrapped lines with the cursor
         const absoluteY = this.ybase + this.y;
         if (absoluteY >= y && absoluteY < y + wrappedLines.length) {
+          // The lines below are resized to newCols after reflow. If that would cut off content,
+          // clear the whole logical line instead of leaving a truncated fragment behind that is
+          // indistinguishable from real content (#6130).
+          if (wrappedLines.some(line => line.getTrimmedLength() > newCols)) {
+            for (let i = 0; i < wrappedLines.length; i++) {
+              wrappedLines[i].fill(nullCell);
+              if (i > 0) {
+                this.setWrapped(y + i, false);
+              }
+            }
+          }
           continue;
         }
       }

@@ -664,7 +664,59 @@ describe('Buffer', () => {
         assert.equal(buffer.lines.get(1)!.translateToString(true), '语汉语汉语');
         assert.equal(buffer.lines.get(1)!.translateToString(false), '语汉语汉语    ');
       });
-      it('should reflow larger after a wide character was cut from the cursor line', () => {
+      it('should clear the cursor line when shrinking would cut off content in it (#6130)', () => {
+        buffer.fillViewportRows();
+        buffer.resize(90, 24);
+        for (let i = 0; i < 90; i++) {
+          buffer.lines.get(0)!.set(i, [0, 'x', 1, 'x'.charCodeAt(0)]);
+        }
+        for (let i = 0; i < 19; i++) {
+          buffer.lines.get(1)!.set(i, [0, 'x', 1, 'x'.charCodeAt(0)]);
+        }
+        buffer.setWrapped(1, true);
+        buffer.y = 1;
+        buffer.x = 19;
+        // Buffer:
+        // x * 90 (wrapped)
+        // x * 19 (cursor)
+        // The cursor line is not reflowed, shrinking would cut content from it, so the whole
+        // logical line is cleared rather than leaving a truncated fragment behind
+        buffer.resize(45, 24);
+        assert.equal(buffer.lines.get(0)!.getTrimmedLength(), 0);
+        assert.equal(buffer.lines.get(1)!.getTrimmedLength(), 0);
+        assert.equal(buffer.lines.get(1)!.isWrapped, false);
+        // Growing back must not resurrect a truncated fragment of the line
+        buffer.resize(90, 24);
+        assert.equal(buffer.lines.get(0)!.getTrimmedLength(), 0);
+        assert.equal(buffer.lines.get(1)!.getTrimmedLength(), 0);
+      });
+      it('should clear a single-line cursor line that shrinking would truncate', () => {
+        buffer.fillViewportRows();
+        buffer.resize(10, 10);
+        for (let i = 0; i < 10; i++) {
+          buffer.lines.get(0)!.set(i, [0, 'a', 1, 'a'.charCodeAt(0)]);
+        }
+        buffer.y = 0;
+        buffer.resize(5, 10);
+        assert.equal(buffer.lines.get(0)!.getTrimmedLength(), 0);
+      });
+      it('should clear a wrapped cursor line when the cursor is on its first row', () => {
+        buffer.fillViewportRows();
+        buffer.resize(10, 10);
+        for (let i = 0; i < 10; i++) {
+          buffer.lines.get(0)!.set(i, [0, 'a', 1, 'a'.charCodeAt(0)]);
+        }
+        for (let i = 0; i < 3; i++) {
+          buffer.lines.get(1)!.set(i, [0, 'b', 1, 'b'.charCodeAt(0)]);
+        }
+        buffer.setWrapped(1, true);
+        buffer.y = 0;
+        buffer.resize(5, 10);
+        assert.equal(buffer.lines.get(0)!.getTrimmedLength(), 0);
+        assert.equal(buffer.lines.get(1)!.getTrimmedLength(), 0);
+        assert.equal(buffer.lines.get(1)!.isWrapped, false);
+      });
+      it('should clear a cursor line with wide characters cut by shrinking', () => {
         buffer.fillViewportRows();
         buffer.resize(12, 10);
         buffer.y = 1;
@@ -684,18 +736,31 @@ describe('Buffer', () => {
         // Buffer:
         // 汉语汉语汉语 (wrapped)
         // 汉语汉语汉语 (cursor)
-        // The cursor line is not reflowed, so shrinking cuts the last wide char of each row
+        // Shrinking to 11 columns would cut the last wide char of each row
         buffer.resize(11, 10);
-        assert.equal(buffer.lines.get(0)!.translateToString(), '汉语汉语汉 ');
-        assert.equal(buffer.lines.get(1)!.translateToString(), '汉语汉语汉 ');
-        assert.equal(buffer.lines.get(1)!.getTrimmedLength(), 10);
-        // The cursor moves off the wrapped line, then the terminal grows by one column
+        assert.equal(buffer.lines.get(0)!.translateToString(true), '');
+        assert.equal(buffer.lines.get(1)!.translateToString(true), '');
+        assert.equal(buffer.lines.get(1)!.isWrapped, false);
+        // Growing after moving the cursor off the cleared line leaves it cleared
         buffer.y = 2;
         buffer.resize(12, 10);
-        assert.equal(buffer.lines.get(0)!.translateToString(true), '汉语汉语汉汉');
-        assert.equal(buffer.lines.get(1)!.translateToString(true), '语汉语汉');
+        assert.equal(buffer.lines.get(0)!.translateToString(true), '');
+        assert.equal(buffer.lines.get(1)!.translateToString(true), '');
+      });
+      it('should keep a wrapped cursor line that fits when shrinking', () => {
+        buffer.fillViewportRows();
+        buffer.resize(10, 10);
+        for (let i = 0; i < 9; i++) {
+          buffer.lines.get(0)!.set(i, [0, 'a', 1, 'a'.charCodeAt(0)]);
+        }
+        buffer.lines.get(1)!.set(0, [0, 'b', 1, 'b'.charCodeAt(0)]);
+        buffer.lines.get(1)!.set(1, [0, 'c', 1, 'c'.charCodeAt(0)]);
+        buffer.setWrapped(1, true);
+        buffer.y = 1;
+        buffer.resize(9, 10);
+        assert.equal(buffer.lines.get(0)!.translateToString(true), 'aaaaaaaaa');
+        assert.equal(buffer.lines.get(1)!.translateToString(true), 'bc');
         assert.equal(buffer.lines.get(1)!.isWrapped, true);
-        assert.equal(buffer.lines.get(2)!.isWrapped, false);
       });
       it('should correctly reflow wrapped lines that end in 0 space (via tab char)', () => {
         buffer.fillViewportRows();
