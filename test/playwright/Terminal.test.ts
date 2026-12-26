@@ -323,6 +323,45 @@ test.describe('API Integration Tests', () => {
       deepStrictEqual(await ctx.page.evaluate(`window.calls`), ['f', 'o', 'o']);
     });
 
+    test('alternate scroll sends one cursor key per line and respects DEC mode 1007', async () => {
+      await openTerminal(ctx);
+      await ctx.page.evaluate(`
+        window.keys = '';
+        window.term.onData(e => window.keys += e);
+      `);
+      const wheel = (deltaY: number) => ctx.page.evaluate(y => {
+        document.querySelector('.xterm')!.dispatchEvent(new WheelEvent('wheel', { deltaY: y, deltaMode: WheelEvent.DOM_DELTA_LINE }));
+      }, deltaY);
+      await ctx.proxy.write('\x1b[?1049h');
+      await wheel(3);
+      strictEqual(await ctx.page.evaluate('window.keys'), '\x1b[B'.repeat(3));
+      await ctx.proxy.write('\x1b[?1007l');
+      await wheel(-2);
+      strictEqual(await ctx.page.evaluate('window.keys'), '\x1b[B'.repeat(3));
+      await ctx.proxy.write('\x1b[?1007h\x1b[?1h');
+      await wheel(-2);
+      strictEqual(await ctx.page.evaluate('window.keys'), '\x1b[B'.repeat(3) + '\x1bOA'.repeat(2));
+    });
+
+    test('alternate scroll respects the option, accumulates partial lines and limits large deltas', async () => {
+      await openTerminal(ctx, { alternateScroll: false, scrollSensitivity: 0.5, rows: 5 });
+      await ctx.proxy.write('\x1b[?1049h');
+      await ctx.page.evaluate(`
+        window.keys = '';
+        window.term.onData(e => window.keys += e);
+        window.scrollLines = deltaY => window.term.element.dispatchEvent(new WheelEvent('wheel', { deltaY, deltaMode: WheelEvent.DOM_DELTA_LINE }));
+        window.scrollLines(2);
+      `);
+      strictEqual(await ctx.page.evaluate('window.keys'), '');
+      await ctx.page.evaluate('window.term.options.alternateScroll = true');
+      await ctx.page.evaluate('window.scrollLines(1)');
+      strictEqual(await ctx.page.evaluate('window.keys'), '');
+      await ctx.page.evaluate('window.scrollLines(1)');
+      strictEqual(await ctx.page.evaluate('window.keys'), '\x1b[B');
+      await ctx.page.evaluate('window.scrollLines(-1000)');
+      strictEqual(await ctx.page.evaluate('window.keys'), '\x1b[B' + '\x1b[A'.repeat(5));
+    });
+
     test('onKey', async () => {
       await openTerminal(ctx);
       await ctx.page.evaluate(`

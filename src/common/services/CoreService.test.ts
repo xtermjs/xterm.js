@@ -31,6 +31,19 @@ describe('CoreService', () => {
     });
   });
 
+  describe('alternateScroll', () => {
+    it('restores the configured mode on reset', () => {
+      const service = new CoreService(
+        new MockBufferService(80, 30),
+        new MockLogService(),
+        new MockOptionsService({ alternateScroll: false }));
+      assert.isFalse(service.decPrivateModes.alternateScroll);
+      service.decPrivateModes.alternateScroll = true;
+      service.reset();
+      assert.isFalse(service.decPrivateModes.alternateScroll);
+    });
+  });
+
   describe('reset', () => {
     it('should not affect isCursorInitialized', () => {
       coreService.isCursorInitialized = true;

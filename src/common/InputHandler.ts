@@ -1920,6 +1920,7 @@ export class InputHandler extends Disposable implements IInputHandler {
    * | 1004  | Send FocusIn/FocusOut events                            | #Y      |
    * | 1005  | Enable UTF-8 Mouse Mode.                                | #N      |
    * | 1006  | Enable SGR Mouse Mode.                                  | #Y      |
+   * | 1007  | Enable Alternate Scroll Mode.                           | #Y      |
    * | 1015  | Enable urxvt Mouse Mode.                                | #N      |
    * | 1016  | Enable SGR-Pixels Mouse Mode.                           | #Y      |
    * | 1047  | Use Alternate Screen Buffer.                            | #Y      |
@@ -2001,6 +2002,9 @@ export class InputHandler extends Disposable implements IInputHandler {
           break;
         case 1006: // sgr ext mode mouse
           this._mouseStateService.activeEncoding = 'SGR';
+          break;
+        case 1007: // alternate scroll mode
+          this._coreService.decPrivateModes.alternateScroll = true;
           break;
         case 1015: // urxvt ext mode mouse - removed in #2507
           this._logService.debug('DECSET 1015 not supported (see #2507)');
@@ -2186,6 +2190,7 @@ export class InputHandler extends Disposable implements IInputHandler {
    * | 1004  | Don't send FocusIn/FocusOut events.                     | #Y      |
    * | 1005  | Disable UTF-8 Mouse Mode.                               | #N      |
    * | 1006  | Disable SGR Mouse Mode.                                 | #Y      |
+   * | 1007  | Disable Alternate Scroll Mode.                          | #Y      |
    * | 1015  | Disable urxvt Mouse Mode.                               | #N      |
    * | 1016  | Disable SGR-Pixels Mouse Mode.                          | #Y      |
    * | 1047  | Use Normal Screen Buffer (clearing screen if in alt).   | #Y      |
@@ -2247,6 +2252,9 @@ export class InputHandler extends Disposable implements IInputHandler {
           break;
         case 1006: // sgr ext mode mouse
           this._mouseStateService.activeEncoding = 'DEFAULT';
+          break;
+        case 1007: // alternate scroll mode
+          this._coreService.decPrivateModes.alternateScroll = false;
           break;
         case 1015: // urxvt ext mode mouse - removed in #2507
           this._logService.debug('DECRST 1015 not supported (see #2507)');
@@ -2385,6 +2393,7 @@ export class InputHandler extends Disposable implements IInputHandler {
     if (p === 1004) return f(p, b2v(dm.sendFocus));
     if (p === 1005) return f(p, V.PERMANENTLY_RESET);
     if (p === 1006) return f(p, b2v(mouseEncoding === 'SGR'));
+    if (p === 1007) return f(p, b2v(dm.alternateScroll));
     if (p === 1015) return f(p, V.PERMANENTLY_RESET);
     if (p === 1016) return f(p, b2v(mouseEncoding === 'SGR_PIXELS'));
     if (p === 1048) return f(p, V.SET); // xterm always returns SET here

@@ -115,6 +115,7 @@ export class MockCoreService implements ICoreService {
     insertMode: false
   };
   public decPrivateModes: IDecPrivateModes = {
+    alternateScroll: true,
     applicationCursorKeys: false,
     applicationKeypad: false,
     bracketedPasteMode: false,

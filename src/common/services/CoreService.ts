@@ -12,7 +12,7 @@ const DEFAULT_MODES: IModes = Object.freeze({
   insertMode: false
 });
 
-const DEFAULT_DEC_PRIVATE_MODES: IDecPrivateModes = Object.freeze({
+const DEFAULT_DEC_PRIVATE_MODES: Omit<IDecPrivateModes, 'alternateScroll'> = Object.freeze({
   applicationCursorKeys: false,
   applicationKeypad: false,
   bracketedPasteMode: false,
@@ -60,14 +60,15 @@ export class CoreService extends Disposable implements ICoreService {
   ) {
     super();
     this.isCursorInitialized = _optionsService.rawOptions.showCursorImmediately ?? false;
+    this._register(_optionsService.onSpecificOptionChange('alternateScroll', value => this.decPrivateModes.alternateScroll = value));
     this.modes = structuredClone(DEFAULT_MODES);
-    this.decPrivateModes = structuredClone(DEFAULT_DEC_PRIVATE_MODES);
+    this.decPrivateModes = { ...DEFAULT_DEC_PRIVATE_MODES, alternateScroll: this._optionsService.rawOptions.alternateScroll };
     this.kittyKeyboard = DEFAULT_KITTY_KEYBOARD_STATE();
   }
 
   public reset(): void {
     this.modes = structuredClone(DEFAULT_MODES);
-    this.decPrivateModes = structuredClone(DEFAULT_DEC_PRIVATE_MODES);
+    this.decPrivateModes = { ...DEFAULT_DEC_PRIVATE_MODES, alternateScroll: this._optionsService.rawOptions.alternateScroll };
     this.kittyKeyboard = DEFAULT_KITTY_KEYBOARD_STATE();
   }
 
