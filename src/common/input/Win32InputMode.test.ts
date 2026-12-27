@@ -130,6 +130,36 @@ describe('Win32InputMode', () => {
       it('Ctrl+Alt+C does not produce control char', () => test({ code: 'KeyC', key: 'c', keyCode: 67, ctrlKey: true, altKey: true }, true, p => assert.strictEqual(p!.uc, 99)));
     });
 
+    describe('non-US layouts and NumLock-off numpad (#6169)', () => {
+      it('QWERTZ Ctrl+Z sends VK_Z, not the VK of the KeyY position', () => {
+        test(
+          { code: 'KeyY', key: 'z', keyCode: 90, ctrlKey: true },
+          true,
+          p => assert.strictEqual(p!.vk, 0x5A)
+        );
+      });
+      it('Numpad End with NumLock off sends VK_END, not VK_NUMPAD1', () => {
+        test(
+          { code: 'Numpad1', key: 'End', keyCode: 35 },
+          true,
+          p => assert.strictEqual(p!.vk, 0x23)
+        );
+      });
+      it('QWERTZ Shift+2 sends VK_2, not the VK of the KeyE position', () => {
+        test(
+          { code: 'KeyE', key: '2', keyCode: 50, ctrlKey: true, shiftKey: true },
+          true,
+          p => assert.strictEqual(p!.vk, 0x32)
+        );
+      });
+      it('QWERTZ Shift+1 (Dead/diacritic) keeps VK_1 instead of the OEM VK of the position', () => {
+        test(
+          { code: 'Digit2', key: '1', keyCode: 49, ctrlKey: true, shiftKey: true }, // conhost: Vk 49 for Ctrl+1
+          true,
+          p => assert.strictEqual(p!.vk, 0x31)
+        );
+      });
+    });
     describe('scan codes', () => {
       it('letter A', () => test({ code: 'KeyA', key: 'a', keyCode: 65 }, true, p => assert.strictEqual(p!.sc, 0x1E)));
       it('Escape', () => test({ code: 'Escape', key: 'Escape', keyCode: 27 }, true, p => assert.strictEqual(p!.sc, 0x01)));
