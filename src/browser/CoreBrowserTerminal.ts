@@ -1017,6 +1017,17 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
     key = String.fromCharCode(key);
 
+    // On iOS, charCode can omit the emoji variation selector (VS16). Let insertText
+    // deliver the full emoji even if it arrives before keyup (#6320).
+    if (ev.key === key + '\uFE0F') {
+      if (!this.optionsService.rawOptions.screenReaderMode) {
+        this._keyDownSeen = false;
+        return false;
+      }
+      // Screen reader mode ignores insertText.
+      key = ev.key;
+    }
+
     this._onKey.fire({ key, domEvent: ev });
     this._showCursor();
     this.coreService.triggerDataEvent(key, true);
