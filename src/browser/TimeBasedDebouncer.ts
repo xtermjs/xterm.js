@@ -20,7 +20,7 @@ export class TimeBasedDebouncer implements IRenderDebouncer {
   // Whether a trailing refresh should be triggered due to a refresh request that was throttled
   private _additionalRefreshRequested = false;
 
-  private _refreshTimeoutID: number | undefined;
+  private _refreshTimeoutID: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private _renderCallback: (start: number, end: number) => void,
@@ -63,7 +63,7 @@ export class TimeBasedDebouncer implements IRenderDebouncer {
       const waitPeriodBeforeTrailingRefresh = this._debounceThresholdMS - elapsed;
       this._additionalRefreshRequested = true;
 
-      this._refreshTimeoutID = window.setTimeout(() => {
+      this._refreshTimeoutID = setTimeout(() => {
         this._lastRefreshMs = performance.now();
         this._innerRefresh();
         this._additionalRefreshRequested = false;

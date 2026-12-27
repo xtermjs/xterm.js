@@ -151,12 +151,11 @@ export class AccessibilityManager extends Disposable {
         this._charsToAnnounce += char;
       }
 
-      // A row's worth of characters also counts as a line, otherwise output that positions the
-      // cursor instead of using line feeds (eg. a TUI redrawing the viewport) is never limited
-      // and grows the live region without bound
-      if (char === '\n' || ++this._liveRegionLineLength >= this._terminal.cols) {
+      // Limit cursor-positioned output without line feeds. Count a wrap on overflow so a
+      // full row followed by a line feed is counted only once.
+      if (char === '\n' || ++this._liveRegionLineLength > this._terminal.cols) {
         this._liveRegionLineCount++;
-        this._liveRegionLineLength = 0;
+        this._liveRegionLineLength = char === '\n' ? 0 : 1;
         if (this._liveRegionLineCount === Constants.MAX_ROWS_TO_READ + 1) {
           this._liveRegion.textContent = Strings.tooMuchOutput.get();
         }

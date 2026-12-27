@@ -75,6 +75,26 @@ describe('AccessibilityManager', () => {
       assert.equal(liveRegion.textContent, Strings.tooMuchOutput.get());
     });
 
+    it('should count a full row followed by a line feed only once', () => {
+      const line = 'x'.repeat(cols) + '\n';
+      print(line.repeat(20));
+      announce();
+      assert.equal(liveRegion.textContent, line.repeat(20));
+      print(line);
+      assert.equal(liveRegion.textContent, Strings.tooMuchOutput.get());
+    });
+
+    it('should count wrapped rows across announcements', () => {
+      const line = 'x'.repeat(2 * cols) + '\n';
+      for (let i = 0; i < 10; i++) {
+        print(line);
+        announce();
+      }
+      assert.equal(liveRegion.textContent, line.repeat(10));
+      print('\n');
+      assert.equal(liveRegion.textContent, Strings.tooMuchOutput.get());
+    });
+
     it('should not announce more than 20 rows of output without line feeds', () => {
       // eg. a TUI that redraws the viewport by positioning the cursor
       print('a'.repeat(cols * 30));
@@ -85,8 +105,8 @@ describe('AccessibilityManager', () => {
       for (let i = 0; i < 10; i++) {
         print('a'.repeat(cols * 30));
         announce();
-        // 20 rows plus the row that hits the limit
-        assert.isAtMost(liveRegion.textContent!.length, cols * 21);
+        // The first character beyond the last full row triggers the limit.
+        assert.isAtMost(liveRegion.textContent!.length, cols * 21 + 1);
       }
     });
   });
