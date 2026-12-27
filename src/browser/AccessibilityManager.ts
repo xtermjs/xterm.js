@@ -35,6 +35,7 @@ export class AccessibilityManager extends Disposable {
 
   private _liveRegion: HTMLElement;
   private _liveRegionLineCount: number = 0;
+  private _liveRegionLineLength: number = 0;
   private _liveRegionDebouncer: IRenderDebouncer;
 
   private _topBoundaryFocusListener: (e: FocusEvent) => void;
@@ -150,8 +151,11 @@ export class AccessibilityManager extends Disposable {
         this._charsToAnnounce += char;
       }
 
-      if (char === '\n') {
+      // Limit cursor-positioned output without line feeds. Count a wrap on overflow so a
+      // full row followed by a line feed is counted only once.
+      if (char === '\n' || ++this._liveRegionLineLength > this._terminal.cols) {
         this._liveRegionLineCount++;
+        this._liveRegionLineLength = char === '\n' ? 0 : 1;
         if (this._liveRegionLineCount === Constants.MAX_ROWS_TO_READ + 1) {
           this._liveRegion.textContent = Strings.tooMuchOutput.get();
         }
@@ -162,6 +166,7 @@ export class AccessibilityManager extends Disposable {
   private _clearLiveRegion(): void {
     this._liveRegion.textContent = '';
     this._liveRegionLineCount = 0;
+    this._liveRegionLineLength = 0;
   }
 
   private _handleKey(keyChar: string): void {
