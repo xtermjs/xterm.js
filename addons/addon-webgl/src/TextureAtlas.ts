@@ -10,6 +10,7 @@ import { computeNextVariantOffset, treatGlyphAsBackgroundColor, isPowerlineGlyph
 import { IBoundingBox, ICharAtlasConfig, IRasterizedGlyph, ITextureAtlas } from './Types';
 import { NULL_COLOR, channels, color, rgba } from 'common/Color';
 import { FourKeyMap } from 'common/MultiKeyMap';
+import { isChrome } from 'common/Platform';
 import { IdleTaskQueue } from 'common/TaskQueue';
 import { IColor } from 'common/Types';
 import { AttributeData } from 'common/buffer/AttributeData';
@@ -72,6 +73,8 @@ export class TextureAtlas implements ITextureAtlas {
   private _tmpCanvas: HTMLCanvasElement;
   // A temporary context that glyphs are drawn to before being transferred to the atlas.
   private _tmpCtx: CanvasRenderingContext2D;
+  private _baseline: number | undefined;
+  private readonly _charTop: number;
 
   private _workBoundingBox: IBoundingBox = { top: 0, left: 0, bottom: 0, right: 0 };
   private _workAttributeData: AttributeData = new AttributeData();
@@ -93,6 +96,7 @@ export class TextureAtlas implements ITextureAtlas {
     private readonly _logService: ILogService
   ) {
     this._createNewPage();
+    this._charTop = Math.round((_config.deviceCellHeight - _config.deviceCharHeight) / 2);
     this._tmpCanvas = createCanvas(
       _document,
       this._config.deviceCellWidth * 4 + TMP_CANVAS_GLYPH_PADDING * 2,
@@ -139,6 +143,7 @@ export class TextureAtlas implements ITextureAtlas {
   public get pageLayoutVersion(): number { return this._pageLayoutVersion; }
 
   public clearTexture(): void {
+    this._baseline = undefined;
     if (this._pages.every(page => page.glyphs.length === 0)) {
       return;
     }
@@ -276,6 +281,7 @@ export class TextureAtlas implements ITextureAtlas {
     this._overflowSizePage = undefined;
     this._cacheMap.clear();
     this._cacheMapCombined.clear();
+    this._baseline = undefined;
     this._didWarmUp = false;
     this._pageLayoutVersion++;
     this._logService.debug(`Evicted ${pageCount} WebGL atlas pages in ${(performance.now() - startTime).toFixed(2)}ms`);
@@ -468,6 +474,19 @@ export class TextureAtlas implements ITextureAtlas {
     return this._config.colors.contrastCache;
   }
 
+  /**
+   * Measures the baseline like the DOM renderer places it, with the font's ascent and descent
+   * centered in the cell.
+   */
+  private _measureBaseline(): number {
+    const { fontSize, fontFamily, devicePixelRatio, deviceCellHeight } = this._config;
+    this._tmpCtx.font = `${fontSize * devicePixelRatio}px ${fontFamily}`;
+    const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = this._tmpCtx.measureText('W');
+    const top = (deviceCellHeight - ascent - descent) / 2;
+    // Chromium floors the space above the text, other browsers only round the baseline
+    return Math.round((isChrome ? Math.floor(top) : top) + ascent) - this._charTop;
+  }
+
   private _drawToCache(codeOrChars: number | string, bg: number, fg: number, ext: number, restrictToCellHeight: boolean, domContainer: HTMLElement | undefined): IRasterizedGlyph {
     const chars = typeof codeOrChars === 'number' ? String.fromCharCode(codeOrChars) : codeOrChars;
 
@@ -535,15 +554,20 @@ export class TextureAtlas implements ITextureAtlas {
     this._tmpCtx.globalCompositeOperation = 'source-over';
 
     // draw the foreground/glyph
+    this._baseline ??= this._measureBaseline();
     const fontWeight = bold ? this._config.fontWeightBold : this._config.fontWeight;
     const fontStyle = italic ? 'italic' : '';
     this._tmpCtx.font =
       `${fontStyle} ${fontWeight} ${this._config.fontSize * this._config.devicePixelRatio}px ${this._config.fontFamily}`;
-    this._tmpCtx.textBaseline = TEXT_BASELINE;
+
+    // Powerline, box and block characters connect to the next cell, so they keep their position
+    const backgroundGlyph = treatGlyphAsBackgroundColor(chars.charCodeAt(0));
+    const useAlphabetic = !backgroundGlyph && Number.isFinite(this._baseline);
+    this._tmpCtx.textBaseline = useAlphabetic ? 'alphabetic' : TEXT_BASELINE;
 
     const powerlineGlyph = chars.length === 1 && isPowerlineGlyph(chars.charCodeAt(0));
     const restrictedPowerlineGlyph = chars.length === 1 && isRestrictedPowerlineGlyph(chars.charCodeAt(0));
-    const foregroundColor = this._getForegroundColor(bg, bgColorMode, bgColor, fg, fgColorMode, fgColor, inverse, dim, bold, treatGlyphAsBackgroundColor(chars.charCodeAt(0)));
+    const foregroundColor = this._getForegroundColor(bg, bgColorMode, bgColor, fg, fgColorMode, fgColor, inverse, dim, bold, backgroundGlyph);
     this._tmpCtx.fillStyle = foregroundColor.css;
 
     // For powerline glyphs left/top padding is excluded (https://github.com/microsoft/vscode/issues/120129)
@@ -567,6 +591,8 @@ export class TextureAtlas implements ITextureAtlas {
     } else {
       chWidth = this._unicodeService.getStringCellWidth(codeOrChars);
     }
+
+    const textY = padding + (useAlphabetic ? this._baseline : this._config.deviceCharHeight);
 
     // Draw underline
     if (underline) {
@@ -719,7 +745,7 @@ export class TextureAtlas implements ITextureAtlas {
             this._tmpCtx.clip(clipRegion);
             this._tmpCtx.lineWidth = this._config.devicePixelRatio * 3;
             this._tmpCtx.strokeStyle = backgroundColor.css;
-            this._tmpCtx.strokeText(chars, padding, padding + this._config.deviceCharHeight);
+            this._tmpCtx.strokeText(chars, padding, textY);
             this._tmpCtx.restore();
           }
         }
@@ -740,26 +766,7 @@ export class TextureAtlas implements ITextureAtlas {
 
     // Draw the character
     if (!customGlyph) {
-      this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight);
-    }
-
-    // If this character is underscore and beyond the cell bounds, shift it up until it is visible
-    // even on the bottom row, try for a maximum of 5 pixels.
-    if (chars === '_' && !this._config.allowTransparency) {
-      let isBeyondCellBounds = clearColor(this._tmpCtx.getImageData(padding, padding, this._config.deviceCellWidth, this._config.deviceCellHeight), backgroundColor, foregroundColor, enableClearThresholdCheck);
-      if (isBeyondCellBounds) {
-        for (let offset = 1; offset <= 5; offset++) {
-          this._tmpCtx.save();
-          this._tmpCtx.fillStyle = backgroundColor.css;
-          this._tmpCtx.fillRect(0, 0, this._tmpCanvas.width, this._tmpCanvas.height);
-          this._tmpCtx.restore();
-          this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight - offset);
-          isBeyondCellBounds = clearColor(this._tmpCtx.getImageData(padding, padding, this._config.deviceCellWidth, this._config.deviceCellHeight), backgroundColor, foregroundColor, enableClearThresholdCheck);
-          if (!isBeyondCellBounds) {
-            break;
-          }
-        }
-      }
+      this._tmpCtx.fillText(chars, padding, textY);
     }
 
     // Draw strokethrough
@@ -796,6 +803,11 @@ export class TextureAtlas implements ITextureAtlas {
     }
 
     const rasterizedGlyph = this._findGlyphBoundingBox(imageData, this._workBoundingBox, allowedWidth, restrictedPowerlineGlyph, customGlyph, padding);
+
+    // Some fonts draw the underscore below their descent, keep it visible on the bottom row
+    if (chars === '_' && !underline && !overline && !strikethrough && rasterizedGlyph.size.y <= this._config.deviceCellHeight) {
+      rasterizedGlyph.offset.y = Math.max(rasterizedGlyph.offset.y, this._charTop + rasterizedGlyph.size.y - this._config.deviceCellHeight);
+    }
 
     // Find the best atlas row to use
     let activePage: AtlasPage;
