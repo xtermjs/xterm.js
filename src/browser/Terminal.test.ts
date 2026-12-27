@@ -160,6 +160,34 @@ describe('Terminal', () => {
       term.keyDown({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keydown', keyCode: 65, key: 'a' } as KeyboardEvent);
       assert.equal(term.inputEvent({ data: 'a', inputType: 'insertText', composed: true } as InputEvent), false);
     });
+    for (const inputFirst of [false, true]) {
+      it('should send a VS16 emoji once when insertText arrives ' + (inputFirst ? 'before' : 'after') + ' keyup', () => {
+        const key = '\u2764\uFE0F';
+        const data: string[] = [];
+        term.onData(e => data.push(e));
+        term.focus = () => { };
+        term.keyDown({ type: 'keydown', key, keyCode: 0 });
+        term.keyPress({ type: 'keypress', key, charCode: 0x2764 });
+        const input = () => term.inputEvent({ data: key, inputType: 'insertText', composed: true });
+        if (inputFirst) {
+          input();
+        }
+        (term as any)._keyUp({ type: 'keyup', key, keyCode: 0 });
+        if (!inputFirst) {
+          input();
+        }
+        assert.deepEqual(data, [key]);
+      });
+    }
+    it('should send the full VS16 emoji via keypress in screen reader mode', () => {
+      term.options.screenReaderMode = true;
+      const key = '\u26BD\uFE0F';
+      const data: string[] = [];
+      term.onData(e => data.push(e));
+      term.keyPress({ type: 'keypress', key, charCode: 0x26BD });
+      term.inputEvent({ data: key, inputType: 'insertText', composed: true });
+      assert.deepEqual(data, [key]);
+    });
     it('should keep the gate armed when a modifier keydown follows a character keydown', () => {
       for (const modifier of modifiers) {
         term.keyDown({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keydown', keyCode: 65, key: 'a' } as KeyboardEvent);
