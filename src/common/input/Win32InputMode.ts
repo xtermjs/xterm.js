@@ -175,14 +175,20 @@ export class Win32InputMode {
 
   /**
    * Get the Win32 virtual key code for a keyboard event.
+   *
+   * The virtual key is layout-dependent (what the OS reports as the VK in `WM_KEYDOWN`'s
+   * `wParam`), while `ev.code` is only the physical key position (US QWERTY based). On a non-US
+   * layout they disagree on purpose, so the virtual key must come from `keyCode`, which is the
+   * Windows VK on keydown/keyup events, with the `code` table as a fallback. See #6169.
    */
   private _getVirtualKeyCode(ev: IKeyboardEvent): number {
-    const vk = this._codeToVk[ev.code];
-    if (vk !== undefined) {
-      return vk;
+    // `keyCode` is the Windows virtual key on keydown/keyup events. It is not usable on keypress
+    // events, where it holds the charCode, but this mode only receives keydown/keyup.
+    if (ev.keyCode !== 0 && ev.keyCode !== 229) { // 229 = VK_PROCESSKEY, the IME placeholder
+      return ev.keyCode;
     }
-    // Fall back to keyCode for unmapped keys
-    return ev.keyCode || 0;
+    // Fall back to the code table for unmapped keys
+    return this._codeToVk[ev.code] ?? 0;
   }
 
   /**
