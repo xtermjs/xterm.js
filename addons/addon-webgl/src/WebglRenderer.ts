@@ -126,6 +126,9 @@ export class WebglRenderer extends Disposable implements IRenderer {
       this._logService.debug('webglcontextlost event received');
       // Prevent the default behavior in order to enable WebGL context restoration.
       e.preventDefault();
+      // Hide the canvas while the context is lost; browsers paint a placeholder over a lost WebGL
+      // canvas (a white box with a sad face in Chromium) which would cover the terminal.
+      this._canvas.style.visibility = 'hidden';
       // The GPU process restart that lost the context also wipes the atlas page canvases, and
       // other terminals may share the atlas. Retire it now so no terminal acquires the wiped
       // atlas from here on, including one opened before the context is restored.
@@ -147,6 +150,8 @@ export class WebglRenderer extends Disposable implements IRenderer {
       // The atlas was retired when the context was lost, so this acquires a fresh one.
       this._initializeWebGLState();
       this._requestRedrawViewport();
+      // Show the canvas again once WebGL state has been restored.
+      this._canvas.style.visibility = '';
     }));
 
     this._observerDisposable.value = observeDevicePixelDimensions(this._canvas, this._coreBrowserService.window, (w, h) => this._setCanvasDevicePixelDimensions(w, h));
