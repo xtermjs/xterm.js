@@ -1,0 +1,32 @@
+{
+  "name": "@xterm/addon-indic-shaping",
+  "version": "0.1.0",
+  "author": {
+    "name": "The xterm.js authors",
+    "url": "https://xtermjs.org/"
+  },
+  "main": "lib/addon-indic-shaping.js",
+  "module": "lib/addon-indic-shaping.mjs",
+  "types": "typings/addon-indic-shaping.d.ts",
+  "repository": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-indic-shaping",
+  "license": "MIT",
+  "keywords": [
+    "terminal",
+    "xterm",
+    "xterm.js",
+    "indic",
+    "telugu",
+    "devanagari",
+    "shaping"
+  ],
+  "scripts": {
+    "build": "../../node_modules/.bin/tsgo -p .",
+    "prepackage": "npm run build",
+    "package": "../../node_modules/.bin/webpack",
+    "prepublishOnly": "npm run package",
+    "start": "node ../../demo/start",
+    "benchmark": "../../node_modules/.bin/xterm-benchmark -r 5 -c benchmark/benchmark.json out-benchmark/benchmark/*benchmark.js",
+    "benchmark-baseline": "../../node_modules/.bin/xterm-benchmark -r 5 -c benchmark/benchmark.json --baseline out-benchmark/benchmark/*benchmark.js",
+    "benchmark-eval": "../../node_modules/.bin/xterm-benchmark -r 5 -c benchmark/benchmark.json --eval out-benchmark/benchmark/*benchmark.js"
+  }
+}

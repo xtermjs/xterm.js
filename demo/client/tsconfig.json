@@ -50,6 +50,9 @@
       "@xterm/addon-unicode-graphemes": [
         "../../addons/addon-unicode-graphemes"
       ],
+      "@xterm/addon-indic-shaping": [
+        "../../addons/addon-indic-shaping"
+      ],
       "@xterm/addon-ligatures": [
         "../../addons/addon-ligatures"
       ],
