@@ -25,6 +25,7 @@ const addons = [
   'clipboard',
   'fit',
   'image',
+  'indic-shaping',
   'program-status',
   'progress',
   'search',

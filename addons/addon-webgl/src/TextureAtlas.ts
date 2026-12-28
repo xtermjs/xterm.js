@@ -31,6 +31,9 @@ const NULL_RASTERIZED_GLYPH: IRasterizedGlyph = {
 
 const TMP_CANVAS_GLYPH_PADDING = 2;
 
+/** Letters and marks of the Indic scripts, Devanagari to Sinhala. */
+const CONTAINS_INDIC = /[\u0900-\u0DFF]/;
+
 const enum Constants {
   /**
    * The amount of pixel padding to allow in each row. Setting this to zero would make the atlas
@@ -740,7 +743,11 @@ export class TextureAtlas implements ITextureAtlas {
 
     // Draw the character
     if (!customGlyph) {
-      this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight);
+      if (chWidth > 1 && CONTAINS_INDIC.test(chars)) {
+        this._fillIndicText(chars, chWidth * this._config.deviceCellWidth, padding);
+      } else {
+        this._tmpCtx.fillText(chars, padding, padding + this._config.deviceCharHeight);
+      }
     }
 
     // If this character is underscore and beyond the cell bounds, shift it up until it is visible
@@ -979,6 +986,31 @@ export class TextureAtlas implements ITextureAtlas {
    * @param imageData The image data to read.
    * @param boundingBox An IBoundingBox to put the clipped bounding box values.
    */
+  /**
+   * Draws a joined phrase of an Indic script, which the browser shapes as one piece, across its
+   * cells. Text a little narrower than its cells is spread over them by widening its spaces, so the
+   * spare space does not gather at the end of the phrase; text wider than its cells is condensed to
+   * fit them instead of overlapping the text after it.
+   */
+  private _fillIndicText(text: string, cellsWidth: number, padding: number): void {
+    const y = padding + this._config.deviceCharHeight;
+    const textWidth = this._tmpCtx.measureText(text).width;
+    const words = text.split(' ');
+    if (textWidth >= cellsWidth || words.length === 1) {
+      this._tmpCtx.fillText(text, padding, y, cellsWidth);
+      return;
+    }
+    const spaceWidth = this._tmpCtx.measureText(' ').width + (cellsWidth - textWidth) / (words.length - 1);
+    let x = padding;
+    for (const word of words) {
+      if (word) {
+        this._tmpCtx.fillText(word, x, y);
+        x += this._tmpCtx.measureText(word).width;
+      }
+      x += spaceWidth;
+    }
+  }
+
   private _findGlyphBoundingBox(imageData: ImageData, boundingBox: IBoundingBox, allowedWidth: number, restrictedGlyph: boolean, customGlyph: boolean, padding: number): IRasterizedGlyph {
     boundingBox.top = 0;
     const height = restrictedGlyph ? this._config.deviceCellHeight : this._tmpCanvas.height;

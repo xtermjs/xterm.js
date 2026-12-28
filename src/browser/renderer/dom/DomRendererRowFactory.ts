@@ -17,6 +17,9 @@ import { AttributeData } from '../../../common/buffer/AttributeData';
 import { WidthCache } from './WidthCache';
 import { IColorContrastCache } from '../../Types';
 
+/** Letters and marks of the Indic scripts, Devanagari to Sinhala. */
+const CONTAINS_INDIC = /[\u0900-\u0DFF]/;
+
 
 export const enum RowCss {
   BOLD_CLASS = 'xterm-bold',
@@ -180,7 +183,15 @@ export class DomRendererRowFactory {
       }
 
       // lookup char render width and calc spacing
-      spacing = width * cellWidth - widthCache.get(chars, cell.isBold(), cell.isItalic());
+      const charsWidth = widthCache.get(chars, cell.isBold(), cell.isItalic());
+      spacing = width * cellWidth - charsWidth;
+      // A joined phrase of an Indic script is shaped by the browser as one piece, so
+      // letter-spacing, which is added after each of its characters, cannot fit it to its cells: it
+      // is sized instead.
+      const fitJoinedText = isJoined && CONTAINS_INDIC.test(chars);
+      if (fitJoinedText) {
+        spacing = this.defaultSpacing;
+      }
 
       if (!charElement) {
         charElement = this._document.createElement('span');
@@ -477,6 +488,19 @@ export class DomRendererRowFactory {
       // apply letter-spacing rule
       if (spacing !== this.defaultSpacing) {
         charElement.style.letterSpacing = `${spacing}px`;
+      }
+      if (fitJoinedText) {
+        const cellsWidth = width * cellWidth;
+        charElement.style.display = 'inline-block';
+        charElement.style.width = `${cellsWidth}px`;
+        const spaces = chars.split(' ').length - 1;
+        if (charsWidth > cellsWidth) {
+          charElement.style.transform = `scaleX(${cellsWidth / charsWidth})`;
+          charElement.style.transformOrigin = 'left';
+        } else if (spaces > 0) {
+          // Spread the spare space over the spaces, as the WebGL renderer does
+          charElement.style.wordSpacing = `${(cellsWidth - charsWidth) / spaces}px`;
+        }
       }
 
       elements.push(charElement);

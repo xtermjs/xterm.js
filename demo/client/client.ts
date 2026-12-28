@@ -42,6 +42,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
+import { IndicShapingAddon } from '@xterm/addon-indic-shaping';
 import { AddonCollection, type AddonType, type IDemoAddon } from './types';
 
 export interface IWindowWithTerminal extends Window {
@@ -59,6 +60,7 @@ export interface IWindowWithTerminal extends Window {
   WebglAddon?: typeof WebglAddon;
   Unicode11Addon?: typeof Unicode11Addon;
   UnicodeGraphemesAddon?: typeof UnicodeGraphemesAddon;
+  IndicShapingAddon?: typeof IndicShapingAddon;
   LigaturesAddon?: typeof LigaturesAddon;
 }
 declare let window: IWindowWithTerminal;
@@ -208,6 +210,7 @@ if (document.location.pathname === '/test') {
   window.SerializeAddon = SerializeAddon;
   window.Unicode11Addon = Unicode11Addon;
   window.UnicodeGraphemesAddon = UnicodeGraphemesAddon;
+  window.IndicShapingAddon = IndicShapingAddon;
   window.LigaturesAddon = LigaturesAddon;
   window.WebLinksAddon = WebLinksAddon;
   window.WebglAddon = WebglAddon;
