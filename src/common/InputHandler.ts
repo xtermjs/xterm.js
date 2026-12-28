@@ -2707,7 +2707,7 @@ export class InputHandler extends Disposable implements IInputHandler {
         attr.bg &= ~BgFlags.DIM;
       } else if (p === 59) {
         attr.extended = attr.extended.clone();
-        attr.extended.underlineColor = -1;
+        attr.extended.underlineColor = Attributes.CM_DEFAULT;
         attr.updateExtended();
       } else {
         this._logService.debug('Unknown SGR attribute: %d.', p);

@@ -2018,6 +2018,22 @@ describe('InputHandler', () => {
       assert.equal(inputHandler.curAttrData.isUnderlineColorPalette(), false);
       assert.equal(inputHandler.curAttrData.isUnderlineColorDefault(), false);
     });
+    it('SGR 59 keeps the default underline color when no color was set', async () => {
+      await inputHandler.parseP('\x1b[31;4m\x1b[59m');
+      assert.equal(inputHandler.curAttrData.getUnderlineColor(), 1);
+      assert.isTrue(inputHandler.curAttrData.isUnderlineColorDefault());
+    });
+    it('SGR 59 restores foreground tracking without changing the style or earlier cells', async () => {
+      const cell = new CellData();
+      await inputHandler.parseP('\x1b[4:3;58;2;255;255;255mA\x1b[59;32mB');
+      bufferService.buffer.lines.get(0)!.loadCell(0, cell);
+      assert.equal(cell.getUnderlineColorMode(), Attributes.CM_RGB);
+      assert.equal(cell.getUnderlineColor(), 0xFFFFFF);
+      bufferService.buffer.lines.get(0)!.loadCell(1, cell);
+      assert.equal(cell.getUnderlineStyle(), UnderlineStyle.CURLY);
+      assert.isTrue(cell.isUnderlineColorDefault());
+      assert.equal(cell.getUnderlineColor(), 2);
+    });
     it('P256/RGB persistence', async () => {
       const cell = new CellData();
       await inputHandler.parseP('\x1b[4m');
