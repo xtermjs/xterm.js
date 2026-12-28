@@ -995,6 +995,17 @@ describe('Buffer', () => {
           buffer.lines.get(2)!.set(3, [0, 'l', 1, 'l'.charCodeAt(0)]);
         });
         describe('viewport not yet filled', () => {
+          it('should reflow both lines below the cursor when there is room', () => {
+            buffer.lines.set(0, buffer.getBlankLine(DEFAULT_ATTR_DATA));
+            buffer.y = 0;
+            buffer.resize(2, 10);
+            assert.equal(buffer.lines.get(1)!.translateToString(), 'ef');
+            assert.equal(buffer.lines.get(2)!.translateToString(), 'gh');
+            assert.isTrue(buffer.lines.get(2)!.isWrapped);
+            assert.equal(buffer.lines.get(3)!.translateToString(), 'ij');
+            assert.equal(buffer.lines.get(4)!.translateToString(), 'kl');
+            assert.isTrue(buffer.lines.get(4)!.isWrapped);
+          });
           it('should move the cursor down', () => {
             buffer.y = 3;
             buffer.resize(2, 10);
