@@ -6,7 +6,7 @@
 import { DomRendererRowFactory, RowCss } from './DomRendererRowFactory';
 import { WidthCache } from './WidthCache';
 import { INVERTED_DEFAULT_COLOR, RendererConstants } from '../shared/Constants';
-import { createRenderDimensions } from '../shared/RendererUtils';
+import { computeDeviceCellHeight, createRenderDimensions } from '../shared/RendererUtils';
 import { createSelectionRenderModel } from '../shared/SelectionRenderModel';
 import { TextBlinkStateManager } from '../shared/TextBlinkStateManager';
 import { IRenderDimensions, IRenderer, IRequestRedrawEvent, ISelectionRenderModel } from '../shared/Types';
@@ -140,7 +140,7 @@ export class DomRenderer extends Disposable implements IRenderer {
     this.dimensions.device.char.width = this._charSizeService.width * dpr;
     this.dimensions.device.char.height = Math.ceil(this._charSizeService.height * dpr);
     this.dimensions.device.cell.width = this.dimensions.device.char.width + Math.round(this._optionsService.rawOptions.letterSpacing);
-    this.dimensions.device.cell.height = Math.floor(this.dimensions.device.char.height * this._optionsService.rawOptions.lineHeight);
+    this.dimensions.device.cell.height = computeDeviceCellHeight(this._optionsService.rawOptions.lineHeight, this.dimensions.device.char.height, dpr);
     this.dimensions.device.char.left = 0;
     this.dimensions.device.char.top = 0;
     this.dimensions.device.canvas.width = this.dimensions.device.cell.width * this._bufferService.cols;

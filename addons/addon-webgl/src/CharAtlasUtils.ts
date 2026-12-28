@@ -36,7 +36,6 @@ export function generateConfig(deviceCellWidth: number, deviceCellHeight: number
     devicePixelRatio,
     deviceMaxTextureSize,
     letterSpacing: options.letterSpacing,
-    lineHeight: options.lineHeight,
     deviceCellWidth: deviceCellWidth,
     deviceCellHeight: deviceCellHeight,
     deviceCharWidth: deviceCharWidth,
@@ -61,7 +60,6 @@ export function configEquals(a: ICharAtlasConfig, b: ICharAtlasConfig): boolean 
   return a.devicePixelRatio === b.devicePixelRatio &&
       a.deviceMaxTextureSize === b.deviceMaxTextureSize &&
       a.customGlyphs === b.customGlyphs &&
-      a.lineHeight === b.lineHeight &&
       a.letterSpacing === b.letterSpacing &&
       a.fontFamily === b.fontFamily &&
       a.fontSize === b.fontSize &&

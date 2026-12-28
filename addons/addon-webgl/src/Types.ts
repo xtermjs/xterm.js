@@ -41,7 +41,6 @@ export interface ICharAtlasConfig {
   devicePixelRatio: number;
   deviceMaxTextureSize: number;
   letterSpacing: number;
-  lineHeight: number;
   fontSize: number;
   fontFamily: string;
   fontWeight: FontWeight;

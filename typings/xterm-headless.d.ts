@@ -88,9 +88,13 @@ declare module '@xterm/headless' {
     letterSpacing?: number;
 
     /**
-     * The line height used to render text.
+     * The line height used to render text. A number is a multiplier of the
+     * character height (eg. `1.2`) and must be at least 1. A string in the form
+     * `'<number>px'` (eg. `'20px'`) is an absolute height in CSS pixels, when
+     * this is smaller than the character height the character height is used
+     * instead.
      */
-    lineHeight?: number;
+    lineHeight?: number | `${number}px`;
 
     /**
      * What log level to use, this will log for all levels below and including

@@ -41,7 +41,6 @@ function createTestConfig(overrides: Partial<ICharAtlasConfig> = {}): ICharAtlas
     devicePixelRatio: 1,
     deviceMaxTextureSize: 4096,
     letterSpacing: 0,
-    lineHeight: 1,
     fontSize: 15,
     fontFamily: 'monospace',
     fontWeight: 'normal',
