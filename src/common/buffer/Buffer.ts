@@ -368,6 +368,8 @@ export class Buffer extends Disposable implements IBuffer {
 
   private _reflowSmaller(newCols: number, newRows: number): void {
     const reflowCursorLine = this._optionsService.rawOptions.reflowCursorLine;
+    // The scan uses the original line indices even as viewport adjustments move the cursor.
+    const cursorLine = this.ybase + this.y;
     const nullCell = this.getNullCell(DEFAULT_ATTR_DATA);
     // Gather all BufferLines that need to be inserted into the Buffer here so that they can be
     // batched up and only committed once
@@ -388,13 +390,9 @@ export class Buffer extends Disposable implements IBuffer {
         wrappedLines.unshift(nextLine);
       }
 
-      if (!reflowCursorLine) {
-        // If these lines contain the cursor don't touch them, the program will handle fixing up
-        // wrapped lines with the cursor
-        const absoluteY = this.ybase + this.y;
-        if (absoluteY >= y && absoluteY < y + wrappedLines.length) {
-          continue;
-        }
+      // Leave the wrapped lines containing the cursor for the program to redraw.
+      if (!reflowCursorLine && cursorLine >= y && cursorLine < y + wrappedLines.length) {
+        continue;
       }
 
       const lastLineLength = wrappedLines[wrappedLines.length - 1].getTrimmedLength();
