@@ -3,7 +3,7 @@
  * @license MIT
  */
 
-import { allowRescaling, computeNextVariantOffset } from './RendererUtils';
+import { allowRescaling, computeDeviceCellHeight, computeNextVariantOffset } from './RendererUtils';
 import { assert } from 'chai';
 
 describe('RendererUtils', () => {
@@ -46,6 +46,36 @@ describe('RendererUtils', () => {
       variantOffset = computeNextVariantOffset(cell, line, variantOffset);
       assert.equal(variantOffset, result[index]);
     }
+  });
+
+  describe('computeDeviceCellHeight', () => {
+    it('should multiply the char height by a numeric line height and floor the result', () => {
+      assert.strictEqual(computeDeviceCellHeight(1, 17, 1), 17);
+      assert.strictEqual(computeDeviceCellHeight(1.2, 17, 1), 20);
+      assert.strictEqual(computeDeviceCellHeight(1.5, 17, 1), 25);
+      assert.strictEqual(computeDeviceCellHeight(2, 17, 1), 34);
+    });
+    it('should not scale a numeric line height by the device pixel ratio', () => {
+      assert.strictEqual(computeDeviceCellHeight(1.2, 34, 2), 40);
+    });
+    it('should use a pixel line height as the cell height', () => {
+      assert.strictEqual(computeDeviceCellHeight('20px', 17, 1), 20);
+      assert.strictEqual(computeDeviceCellHeight('23px', 17, 1), 23);
+    });
+    it('should scale a pixel line height by the device pixel ratio', () => {
+      assert.strictEqual(computeDeviceCellHeight('20px', 34, 2), 40);
+      assert.strictEqual(computeDeviceCellHeight('20px', 26, 1.5), 30);
+    });
+    it('should round a pixel line height to whole device pixels', () => {
+      assert.strictEqual(computeDeviceCellHeight('20.4px', 17, 1), 20);
+      assert.strictEqual(computeDeviceCellHeight('20.5px', 17, 1), 21);
+      assert.strictEqual(computeDeviceCellHeight('21px', 22, 1.25), 26);
+    });
+    it('should not allow a pixel line height to be smaller than the char height', () => {
+      assert.strictEqual(computeDeviceCellHeight('10px', 17, 1), 17);
+      assert.strictEqual(computeDeviceCellHeight('10px', 34, 2), 34);
+      assert.strictEqual(computeDeviceCellHeight('17px', 17, 1), 17);
+    });
   });
 
   describe('allowRescaling', () => {

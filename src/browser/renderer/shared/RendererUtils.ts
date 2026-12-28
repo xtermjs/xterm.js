@@ -3,6 +3,7 @@
  * @license MIT
  */
 
+import type { LineHeight } from '../../../common/services/Services';
 import { IDimensions, IRenderDimensions } from './Types';
 
 export function throwIfFalsy<T>(value: T | undefined | null): T {
@@ -82,6 +83,18 @@ export function createRenderDimensions(): IRenderDimensions {
       }
     }
   };
+}
+
+/**
+ * Computes the height of a cell in device pixels. A numeric line height is a multiplier of the
+ * character height, a `'<number>px'` line height is an absolute height in CSS pixels that is never
+ * allowed to be smaller than the character height.
+ */
+export function computeDeviceCellHeight(lineHeight: LineHeight, deviceCharHeight: number, dpr: number): number {
+  if (typeof lineHeight === 'string') {
+    return Math.max(deviceCharHeight, Math.round(parseFloat(lineHeight) * dpr));
+  }
+  return Math.floor(deviceCharHeight * lineHeight);
 }
 
 function createDimension(): IDimensions {

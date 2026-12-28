@@ -145,9 +145,13 @@ declare module '@xterm/xterm' {
     letterSpacing?: number;
 
     /**
-     * The line height used to render text.
+     * The line height used to render text. A number is a multiplier of the
+     * character height (eg. `1.2`) and must be at least 1. A string in the form
+     * `'<number>px'` (eg. `'20px'`) is an absolute height in CSS pixels, when
+     * this is smaller than the character height the character height is used
+     * instead.
      */
-    lineHeight?: number;
+    lineHeight?: number | `${number}px`;
 
     /**
      * The handler for OSC 8 hyperlinks. Links will use the `confirm` browser

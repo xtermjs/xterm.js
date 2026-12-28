@@ -6,7 +6,7 @@
 import { Disposable, toDisposable } from '../Lifecycle';
 import { isMac } from '../Platform';
 import { CursorStyle, IDisposable } from '../Types';
-import { FontWeight, IOptionsService, ITerminalOptions } from './Services';
+import { FontWeight, IOptionsService, ITerminalOptions, LineHeight } from './Services';
 import { Emitter } from '../Event';
 
 export const DEFAULT_OPTIONS: Readonly<Required<ITerminalOptions>> = {
@@ -61,6 +61,7 @@ export const DEFAULT_OPTIONS: Readonly<Required<ITerminalOptions>> = {
 };
 
 const FONT_WEIGHT_OPTIONS: Extract<FontWeight, string>[] = ['normal', 'bold', '100', '200', '300', '400', '500', '600', '700', '800', '900'];
+const LINE_HEIGHT_PX_REGEX = /^\d+(?:\.\d+)?px$/;
 
 export class OptionsService extends Disposable implements IOptionsService {
   public serviceBrand: any;
@@ -179,10 +180,14 @@ export class OptionsService extends Disposable implements IOptionsService {
       case 'cursorWidth':
         value = Math.floor(value);
         // Fall through for bounds check
-      case 'lineHeight':
       case 'tabStopWidth':
         if (value < 1) {
           throw new Error(`${key} cannot be less than 1, value: ${value}`);
+        }
+        break;
+      case 'lineHeight':
+        if (!isLineHeight(value)) {
+          throw new Error(`${key} must be a number or a pixel string like '20px' that is not less than 1, value: ${value}`);
         }
         break;
       case 'minimumContrastRatio':
@@ -212,6 +217,13 @@ export class OptionsService extends Disposable implements IOptionsService {
     }
     return value;
   }
+}
+
+function isLineHeight(value: unknown): value is LineHeight {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 1;
+  }
+  return typeof value === 'string' && LINE_HEIGHT_PX_REGEX.test(value) && parseFloat(value) >= 1;
 }
 
 function isCursorStyle(value: unknown): value is CursorStyle {

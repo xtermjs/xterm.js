@@ -173,7 +173,7 @@ export class OptionsWindow extends BaseWindow implements IControlWindow {
     });
     html += '</div><div class="option-group">';
     numberOptions.forEach(o => {
-      html += `<div class="option"><label>${o} <input id="opt-${o}" type="number" value="${(this._terminal.options as Record<string, unknown>)[o] ?? ''}" step="${o === 'lineHeight' || o === 'scrollSensitivity' ? '0.1' : '1'}"/></label></div>`;
+      html += `<div class="option"><label>${o} <input id="opt-${o}" type="${o === 'lineHeight' ? 'text' : 'number'}" value="${(this._terminal.options as Record<string, unknown>)[o] ?? ''}" step="${o === 'lineHeight' || o === 'scrollSensitivity' ? '0.1' : '1'}"/></label></div>`;
     });
     html += '</div><div class="option-group">';
     Object.keys(stringOptions).forEach(o => {
@@ -225,7 +225,8 @@ export class OptionsWindow extends BaseWindow implements IControlWindow {
       addDomListener(input, 'change', () => {
         console.log('change', o, input.value);
         if (o === 'lineHeight') {
-          this._terminal.options.lineHeight = parseFloat(input.value);
+          const value = input.value.trim();
+          this._terminal.options.lineHeight = value.endsWith('px') ? value as `${number}px` : parseFloat(value);
         } else if (o === 'scrollSensitivity') {
           this._terminal.options.scrollSensitivity = parseFloat(input.value);
         } else if (o === 'scrollback') {
