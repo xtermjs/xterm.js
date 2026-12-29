@@ -293,6 +293,18 @@ describe('ThemeService', () => {
     });
   });
 
+  it('should clear both normal and dim colors when minimumContrastRatio changes', () => {
+    const { contrastCache, halfContrastCache, foreground } = themeService.colors;
+    optionsService.options.minimumContrastRatio = 3;
+    contrastCache.setColor(0, 1, foreground);
+    halfContrastCache.setColor(0, 1, null);
+
+    optionsService.options.minimumContrastRatio = 10;
+
+    assert.isUndefined(contrastCache.getColor(0, 1));
+    assert.isUndefined(halfContrastCache.getColor(0, 1));
+  });
+
   describe('setTheme', () => {
     it('should not throw when not setting all colors', () => {
       assert.doesNotThrow(() => {
