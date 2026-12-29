@@ -69,7 +69,7 @@ export class ThemeService extends Disposable implements IThemeService {
     this._updateRestoreColors();
     this._setTheme(this._optionsService.rawOptions.theme);
 
-    this._register(this._optionsService.onSpecificOptionChange('minimumContrastRatio', () => this._contrastCache.clear()));
+    this._register(this._optionsService.onSpecificOptionChange('minimumContrastRatio', () => this._clearContrastCaches()));
     this._register(this._optionsService.onSpecificOptionChange('theme', () => this._setTheme(this._optionsService.rawOptions.theme)));
   }
 
@@ -132,11 +132,14 @@ export class ThemeService extends Disposable implements IThemeService {
         colors.ansi[i + 16] = parseColor(theme.extendedAnsi[i], DEFAULT_ANSI_COLORS[i + 16]);
       }
     }
-    // Clear the cache
-    this._contrastCache.clear();
-    this._halfContrastCache.clear();
+    this._clearContrastCaches();
     this._updateRestoreColors();
     this._onChangeColors.fire(this.colors);
+  }
+
+  private _clearContrastCaches(): void {
+    this._contrastCache.clear();
+    this._halfContrastCache.clear();
   }
 
   public restoreColor(slot?: AllColorIndex): void {
