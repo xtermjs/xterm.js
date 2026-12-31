@@ -864,7 +864,15 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
     // Ignore composing with Alt key on Mac when macOptionIsMeta is enabled
     const shouldIgnoreComposition = this.browser.isMac && this.options.macOptionIsMeta && event.altKey;
 
+    const wasComposingOrSending = this._compositionHelper!.isComposing || this._compositionHelper!.isSendingComposition;
     if (!shouldIgnoreComposition && !this._compositionHelper!.keydown(event)) {
+      if (!wasComposingOrSending && event.keyCode === 229) {
+        // Non-composing keyCode 229 keydowns are handled by CompositionHelper's deferred textarea
+        // diff rather than _keyDown. Clearing the gate lets an insertText event that arrives before
+        // or after this keydown through, which is required for IME key rollover (#5887, #6045).
+        // _inputEvent advances the diff baseline via syncTextareaValue to avoid duplicating it.
+        this._keyDownSeen = false;
+      }
       if (this.options.scrollOnUserInput && this.buffer.ybase !== this.buffer.ydisp) {
         this.scrollToBottom(true);
       }
@@ -1051,6 +1059,7 @@ export class CoreBrowserTerminal extends CoreTerminal implements ITerminal {
 
       const text = ev.data;
       this.coreService.triggerDataEvent(text, true);
+      this._compositionHelper?.syncTextareaValue();
       return true;
     }
 
