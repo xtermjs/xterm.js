@@ -3,7 +3,8 @@
  * @license MIT
  */
 
-import { MockCompositionHelper, MockRenderer, MockViewport, TestTerminal } from './TestUtils.test';
+import { MockCompositionHelper, MockRenderer, MockRenderService, MockViewport, TestTerminal } from './TestUtils.test';
+import { CompositionHelper } from './input/CompositionHelper';
 import type { IBrowser } from './Types';
 import { assert } from 'chai';
 import { DEFAULT_ATTR_DATA } from '../common/buffer/BufferLine';
@@ -166,6 +167,116 @@ describe('Terminal', () => {
         term.keyDown({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keydown', keyCode: modifier.keyCode, key: modifier.key } as KeyboardEvent);
         assert.equal(term.inputEvent({ data: 'a', inputType: 'insertText', composed: true } as InputEvent), false, modifier.key);
       }
+    });
+    it('should clear the gate after a non-composing keyCode 229 keydown so rollover insertText is emitted', () => {
+      const sent: string[] = [];
+      term.onData(d => sent.push(d));
+      (term as any)._compositionHelper = {
+        isComposing: false,
+        isSendingComposition: false,
+        keydown: (ev: KeyboardEvent) => ev.keyCode !== 229,
+        syncTextareaValue: () => { }
+      };
+      term.keyDown({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keydown', keyCode: 229, key: 'j' } as KeyboardEvent);
+      assert.equal(term.inputEvent({ data: 'k', inputType: 'insertText', composed: true } as InputEvent), true);
+      assert.deepEqual(sent, ['k']);
+    });
+    it('should keep the gate armed after a keyCode 229 keydown during composition', () => {
+      (term as any)._compositionHelper = {
+        isComposing: true,
+        isSendingComposition: false,
+        keydown: () => false,
+        syncTextareaValue: () => { }
+      };
+      term.keyDown({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keydown', keyCode: 229, key: 'Process' } as KeyboardEvent);
+      assert.equal(term.inputEvent({ data: 'a', inputType: 'insertText', composed: true } as InputEvent), false);
+    });
+  });
+
+  describe('IME keyCode 229 rollover', () => {
+    let textarea: HTMLTextAreaElement;
+    let sent: string[];
+    let hadWindow: boolean;
+    let previousWindow: typeof globalThis.window;
+
+    const input = (value: string, data: string) => {
+      textarea.value = value;
+      term.inputEvent({ data, inputType: 'insertText', composed: true } as InputEvent);
+    };
+    const keyDown = (key: string) => {
+      term.keyDown({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keydown', keyCode: 229, key } as KeyboardEvent);
+    };
+    const keyUp = (key: string, keyCode: number) => {
+      (term as any)._keyUp({ preventDefault: () => { }, stopPropagation: () => { }, type: 'keyup', key, keyCode } as KeyboardEvent);
+    };
+    const tick = () => new Promise<void>(resolve => setTimeout(resolve, 10));
+
+    beforeEach(() => {
+      term.clearSelection = () => { };
+      (term as any).textarea = textarea = {
+        value: '',
+        style: { left: 0, top: 0 },
+        focus: () => { }
+      } as unknown as HTMLTextAreaElement;
+      const compositionView = {
+        classList: { add: () => { }, remove: () => { } },
+        getBoundingClientRect: () => ({ width: 0 }),
+        style: { left: 0, top: 0 },
+        textContent: ''
+      } as unknown as HTMLElement;
+      (term as any)._compositionHelper = new CompositionHelper(
+        textarea,
+        compositionView,
+        (term as any)._bufferService,
+        term.optionsService,
+        term.coreService,
+        new MockRenderService()
+      );
+      sent = [];
+      term.onData(d => sent.push(d));
+      hadWindow = 'window' in globalThis;
+      previousWindow = (globalThis as any).window;
+      if (!hadWindow) {
+        (globalThis as any).window = globalThis;
+      }
+    });
+
+    afterEach(() => {
+      if (!hadWindow) {
+        delete (globalThis as any).window;
+      } else {
+        (globalThis as any).window = previousWindow;
+      }
+    });
+
+    it('should emit both characters when every input arrives before its keyCode 229 keydown', async () => {
+      input('j', 'j');
+      keyDown('j');
+      input('jk', 'k');
+      keyDown('k');
+      await tick();
+      assert.deepEqual(sent, ['j', 'k']);
+    });
+
+    it('should emit the second character when the first deferred diff already ran', async () => {
+      input('j', 'j');
+      keyDown('j');
+      await tick();
+      input('jk', 'k');
+      keyDown('k');
+      await tick();
+      assert.deepEqual(sent, ['j', 'k']);
+    });
+
+    it('should not duplicate the second character when the first key is released before the deferred diff', async () => {
+      input('j', 'j');
+      keyDown('j');
+      keyUp('j', 74);
+      input('jk', 'k');
+      await tick();
+      keyDown('k');
+      await tick();
+      assert.deepEqual(sent, ['j', 'k']);
     });
   });
 
