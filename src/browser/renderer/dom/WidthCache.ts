@@ -18,10 +18,6 @@ export const enum WidthCacheSettings {
 }
 
 
-/**
- * Emoji are measured with the DOM. Canvas can report another advance width for them than the one
- * DOM layout draws, for example Apple Color Emoji at small sizes on high DPI displays.
- */
 const EMOJI_REGEX = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u20E3]/u;
 
 const enum FontVariant {
@@ -220,7 +216,6 @@ export class WidthCacheFontVariantDom implements IWidthCacheFontVariantMeasurer 
   }
 
   public measure(c: string): number {
-    // Repeat to get sub-pixel precision out of the integer offsetWidth
     this._element.textContent = c.repeat(WidthCacheSettings.REPEAT);
     return this._element.offsetWidth / WidthCacheSettings.REPEAT;
   }
