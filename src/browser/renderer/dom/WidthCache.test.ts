@@ -4,10 +4,10 @@
  */
 
 import * as assert from 'assert';
-import { IWidthCacheFontVariantCanvas, WidthCache, WidthCacheSettings } from './WidthCache';
+import { IWidthCacheFontVariantMeasurer, WidthCache, WidthCacheSettings } from './WidthCache';
 
 
-class MockWidthCacheFontVariantCanvas implements IWidthCacheFontVariantCanvas {
+class MockWidthCacheFontVariantCanvas implements IWidthCacheFontVariantMeasurer {
   public widths: { [key: string]: number } = {};
 
   public setFont(_fontFamily: string, _fontSize: number, _fontWeight: unknown, _italic: boolean): void {
@@ -28,14 +28,23 @@ export class TestWidthCache extends WidthCache {
   public get canvasElements(): MockWidthCacheFontVariantCanvas[] {
     return (this as any)._canvasElements;
   }
+  public get domElements(): MockWidthCacheFontVariantCanvas[] {
+    return (this as any)._domElements;
+  }
 
   constructor() {
-    super(() => new MockWidthCacheFontVariantCanvas());
+    super(() => new MockWidthCacheFontVariantCanvas(), () => new MockWidthCacheFontVariantCanvas());
   }
 
   public setWidths(widths: { [key: string]: number }): void {
     for (const canvas of this.canvasElements) {
       canvas.widths = widths;
+    }
+  }
+
+  public setDomWidths(widths: { [key: string]: number }): void {
+    for (const element of this.domElements) {
+      element.widths = widths;
     }
   }
 }
@@ -137,6 +146,31 @@ describe('WidthCache', () => {
       width = wc.get('bar&baz', true, true);
       assert.deepStrictEqual(width, 5);
       assert.deepStrictEqual(wc.holey?.get('bar&bazBI'), 5);
+    });
+  });
+  describe('emoji', () => {
+    const emoji = ['\u{1F7EB}', '\u{1F5A5}\uFE0F', '\u2328\uFE0F', '\u{1F1FA}\u{1F1F8}', '\u{1F3FD}', '1\uFE0F\u20E3', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'];
+
+    it('takes emoji widths from the DOM, as canvas can differ from what rows draw', () => {
+      for (const c of emoji) {
+        wc.setWidths({ [c]: 15 });
+        wc.setDomWidths({ [c]: 12 });
+        assert.deepStrictEqual(wc.get(c, false, false), 12, c);
+        assert.deepStrictEqual(wc.get(c, true, true), 12, c);
+      }
+    });
+    it('keeps canvas measurement for other text', () => {
+      for (const c of ['W', '1', '\u2500', '\u6C49', 'e\u0301']) {
+        wc.setWidths({ [c]: 7 });
+        wc.setDomWidths({ [c]: 99 });
+        assert.deepStrictEqual(wc.get(c, false, false), 7, c);
+      }
+    });
+    it('does not cache a zero width from an element without layout', () => {
+      wc.setDomWidths({ '\u{1F7EB}': 0 });
+      assert.deepStrictEqual(wc.get('\u{1F7EB}', false, false), 0);
+      wc.setDomWidths({ '\u{1F7EB}': 12 });
+      assert.deepStrictEqual(wc.get('\u{1F7EB}', false, false), 12);
     });
   });
 });

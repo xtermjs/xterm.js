@@ -18,6 +18,8 @@ export const enum WidthCacheSettings {
 }
 
 
+const EMOJI_REGEX = /[\p{Extended_Pictographic}\p{Emoji_Presentation}\u20E3]/u;
+
 const enum FontVariant {
   REGULAR = 0,
   BOLD = 1,
@@ -25,9 +27,10 @@ const enum FontVariant {
   BOLD_ITALIC = 3
 }
 
-export interface IWidthCacheFontVariantCanvas {
+export interface IWidthCacheFontVariantMeasurer {
   setFont(fontFamily: string, fontSize: number, fontWeight: FontWeight, italic: boolean): void;
   measure(c: string): number;
+  dispose?(): void;
 }
 
 export class WidthCache implements IDisposable {
@@ -47,10 +50,12 @@ export class WidthCache implements IDisposable {
   private _fontSize = 0;
   private _weight: FontWeight = 'normal';
   private _weightBold: FontWeight = 'bold';
-  private _canvasElements: IWidthCacheFontVariantCanvas[] = [];
+  private _canvasElements: IWidthCacheFontVariantMeasurer[] = [];
+  private _domElements: IWidthCacheFontVariantMeasurer[] = [];
 
   constructor(
-    canvasFactory: () => IWidthCacheFontVariantCanvas = () => new WidthCacheFontVariantCanvas()
+    domFactory: () => IWidthCacheFontVariantMeasurer,
+    canvasFactory: () => IWidthCacheFontVariantMeasurer = () => new WidthCacheFontVariantCanvas()
   ) {
     this._canvasElements = [
       canvasFactory(),
@@ -58,12 +63,22 @@ export class WidthCache implements IDisposable {
       canvasFactory(),
       canvasFactory()
     ];
+    this._domElements = [
+      domFactory(),
+      domFactory(),
+      domFactory(),
+      domFactory()
+    ];
 
     this.clear();
   }
 
   public dispose(): void {
     this._canvasElements.length = 0;
+    for (const element of this._domElements) {
+      element.dispose?.();
+    }
+    this._domElements.length = 0;
     this._holey = undefined; // free cache memory via GC
   }
 
@@ -97,10 +112,12 @@ export class WidthCache implements IDisposable {
     this._weight = weight;
     this._weightBold = weightBold;
 
-    this._canvasElements[FontVariant.REGULAR].setFont(font, fontSize, weight, false);
-    this._canvasElements[FontVariant.BOLD].setFont(font, fontSize, weightBold, false);
-    this._canvasElements[FontVariant.ITALIC].setFont(font, fontSize, weight, true);
-    this._canvasElements[FontVariant.BOLD_ITALIC].setFont(font, fontSize, weightBold, true);
+    for (const measurers of [this._canvasElements, this._domElements]) {
+      measurers[FontVariant.REGULAR].setFont(font, fontSize, weight, false);
+      measurers[FontVariant.BOLD].setFont(font, fontSize, weightBold, false);
+      measurers[FontVariant.ITALIC].setFont(font, fontSize, weight, true);
+      measurers[FontVariant.BOLD_ITALIC].setFont(font, fontSize, weightBold, true);
+    }
 
     this.clear();
   }
@@ -138,11 +155,12 @@ export class WidthCache implements IDisposable {
   }
 
   protected _measure(c: string, variant: FontVariant): number {
-    return this._canvasElements[variant].measure(c);
+    const measurers = EMOJI_REGEX.test(c) ? this._domElements : this._canvasElements;
+    return measurers[variant].measure(c);
   }
 }
 
-class WidthCacheFontVariantCanvas implements IWidthCacheFontVariantCanvas {
+class WidthCacheFontVariantCanvas implements IWidthCacheFontVariantMeasurer {
   private _canvas: OffscreenCanvas | HTMLCanvasElement;
   private _ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 
@@ -165,5 +183,40 @@ class WidthCacheFontVariantCanvas implements IWidthCacheFontVariantCanvas {
 
   public measure(c: string): number {
     return this._ctx.measureText(c).width;
+  }
+}
+
+export class WidthCacheFontVariantDom implements IWidthCacheFontVariantMeasurer {
+  private _element: HTMLSpanElement;
+
+  constructor(document: Document, container: HTMLElement) {
+    this._element = document.createElement('span');
+    this._element.setAttribute('aria-hidden', 'true');
+    const style = this._element.style;
+    style.position = 'absolute';
+    style.top = '0';
+    style.left = '-9999em';
+    style.visibility = 'hidden';
+    style.whiteSpace = 'pre';
+    style.fontKerning = 'none';
+    style.letterSpacing = '0';
+    container.appendChild(this._element);
+  }
+
+  public dispose(): void {
+    this._element.remove();
+  }
+
+  public setFont(fontFamily: string, fontSize: number, fontWeight: FontWeight, italic: boolean): void {
+    const style = this._element.style;
+    style.fontFamily = fontFamily;
+    style.fontSize = `${fontSize}px`;
+    style.fontWeight = `${fontWeight}`;
+    style.fontStyle = italic ? 'italic' : '';
+  }
+
+  public measure(c: string): number {
+    this._element.textContent = c.repeat(WidthCacheSettings.REPEAT);
+    return this._element.offsetWidth / WidthCacheSettings.REPEAT;
   }
 }

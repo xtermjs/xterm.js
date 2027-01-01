@@ -4,7 +4,7 @@
  */
 
 import { DomRendererRowFactory, RowCss } from './DomRendererRowFactory';
-import { WidthCache } from './WidthCache';
+import { WidthCache, WidthCacheFontVariantDom } from './WidthCache';
 import { INVERTED_DEFAULT_COLOR, RendererConstants } from '../shared/Constants';
 import { createRenderDimensions } from '../shared/RendererUtils';
 import { createSelectionRenderModel } from '../shared/SelectionRenderModel';
@@ -125,7 +125,7 @@ export class DomRenderer extends Disposable implements IRenderer {
       this._dimensionsStyleElement.remove();
     }));
 
-    this._widthCache = new WidthCache();
+    this._widthCache = new WidthCache(() => new WidthCacheFontVariantDom(this._document, this._helperContainer));
     this._widthCache.setFont(
       this._optionsService.rawOptions.fontFamily,
       this._optionsService.rawOptions.fontSize,
